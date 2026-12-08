@@ -19,6 +19,7 @@
    - Every string field enforces strict `.size()` upper bounds (Firebase Storage HTTPS URLs or `firestore-asset://` refs `<= 2048` chars on parent docs; `bgImageUrl` `<= 10000` chars to allow compact default SVG patterns while blocking multi-hundred-KB base64 blobs on design docs).
    - Dedicated `/image_assets/{assetId}` docs strictly compress and bound `dataUrl` `<= 800000` chars (always < 1 MiB Firestore document cap) and validate `category`, `contentType`, and pixel bounds.
    - Strict `hasAll` and `hasOnly` key checks on create, and `affectedKeys().hasOnly(...)` action gates on update.
+   - `students.school` MUST be one of `["จภ.ลป", "จภ.ชร"]` with `size <= 20`.
    - `print_history` logs are append-only (`allow update: if false`).
 
 ## 2. The "Dirty Dozen" Attack Payloads

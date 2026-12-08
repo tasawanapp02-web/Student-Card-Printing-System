@@ -240,6 +240,59 @@ export function formatStudentGradeRoom(
   return `ม.${gradeInfo.gradeNumber}/${roomOnly}`;
 }
 
+export const LPL_GRADE_ROOMS = new Set([
+  'ม.1/5',
+  'ม.2/5',
+  'ม.3/5',
+  'ม.4/7',
+  'ม.5/7',
+  'ม.6/7',
+]);
+
+/**
+ * Derive student school affiliation from current grade & classroom:
+ * ม.1/5, ม.2/5, ม.3/5, ม.4/7, ม.5/7, ม.6/7 => 'จภ.ลป'
+ * All other classrooms => 'จภ.ชร'
+ */
+export function deriveStudentSchool(
+  student: {
+    level: 'มัธยมศึกษาตอนต้น' | 'มัธยมศึกษาตอนปลาย';
+    entryYear: number;
+    classroom?: string;
+  },
+  currentAcademicYear: number = getCurrentBuddhistYear()
+): 'จภ.ลป' | 'จภ.ชร' {
+  const gradeRoom = formatStudentGradeRoom(student, currentAcademicYear);
+  return LPL_GRADE_ROOMS.has(gradeRoom) ? 'จภ.ลป' : 'จภ.ชร';
+}
+
+/**
+ * Migrate legacy grade/room numbers (ม.1/5, ม.2/5, ม.3/5, ม.4/7, ม.5/7, ม.6/7)
+ * to room 1 (ม.1/1, ม.2/1, ม.3/1, ม.4/1, ม.5/1, ม.6/1) while leaving school unchanged.
+ */
+export function migrateLegacyStudentClassroom(
+  student: {
+    level: 'มัธยมศึกษาตอนต้น' | 'มัธยมศึกษาตอนปลาย';
+    entryYear: number;
+    classroom?: string;
+  },
+  currentAcademicYear: number = getCurrentBuddhistYear()
+): string {
+  const original = (student.classroom || '').trim();
+  const gradeRoom = formatStudentGradeRoom(student, currentAcademicYear);
+  if (!LPL_GRADE_ROOMS.has(gradeRoom)) {
+    return original || '1';
+  }
+
+  if (original.includes('/')) {
+    const parts = original.split('/');
+    if (parts.length >= 2) {
+      return `${parts[0].trim()}/1`;
+    }
+  }
+  return '1';
+}
+
 /**
  * Normalize legacy stored classroom strings in print history (e.g. "ม.ม.4/2" or "4/2" -> "ม.4/2")
  */

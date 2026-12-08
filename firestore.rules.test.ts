@@ -299,4 +299,28 @@ export const DIRTY_DOZEN_TEST_VECTORS: DirtyDozenCase[] = [
     },
     expectedResult: 'PERMISSION_DENIED',
   },
+  {
+    id: 15,
+    name: 'Invalid School Enum on Student Create',
+    collection: 'students',
+    docId: '50103',
+    operation: 'create',
+    auth: {
+      uid: 'user_a',
+      email: 'user_a@example.com',
+      emailVerified: true,
+    },
+    payload: {
+      studentId: '50103',
+      ownerId: 'user_a',
+      prefix: 'เด็กชาย',
+      firstName: 'สมศักดิ์',
+      lastName: 'เรียนดี',
+      level: 'มัธยมศึกษาตอนต้น',
+      classroom: '1/5',
+      school: 'INVALID_SCHOOL',
+      entryYear: 2569,
+    },
+    expectedResult: 'PERMISSION_DENIED',
+  },
 ];

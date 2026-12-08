@@ -305,6 +305,12 @@
           "type": "string",
           "maxLength": 30
         },
+        "school": {
+          "type": "string",
+          "description": "School affiliation derived from grade/room (จภ.ลป for ม.1/5, ม.2/5, ม.3/5, ม.4/7, ม.5/7, ม.6/7; จภ.ชร otherwise).",
+          "enum": ["จภ.ลป", "จภ.ชร"],
+          "maxLength": 20
+        },
         "entryYear": {
           "type": "integer"
         },
@@ -317,7 +323,7 @@
           "format": "date-time"
         }
       },
-      "required": ["studentId", "ownerId", "prefix", "firstName", "lastName", "level", "classroom", "entryYear", "createdAt", "updatedAt"]
+      "required": ["studentId", "ownerId", "prefix", "firstName", "lastName", "level", "classroom", "school", "entryYear", "createdAt", "updatedAt"]
     },
     "Guardian": {
       "title": "Guardian",

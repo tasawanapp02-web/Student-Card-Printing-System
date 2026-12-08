@@ -1,5 +1,6 @@
 import {
   Student,
+  StudentSchool,
   Guardian,
   PickupCard,
   CardDesignConfig,
@@ -18,6 +19,7 @@ import {
   FirestoreUsageBreakdownItem,
   PrintHeaderPreset,
 } from '../types';
+import { deriveStudentSchool, migrateLegacyStudentClassroom } from './thaiDate';
 import {
   DEFAULT_TRAY_CONFIG,
   DEFAULT_JUNIOR_DESIGN,
@@ -231,6 +233,8 @@ class StorageService {
   private knownFrontDesignIds = new Set<string>();
   private knownBackDesignIds = new Set<string>();
   private knownStudentIds = new Set<string>();
+  private studentsMissingSchoolIds = new Set<string>();
+  private migratingStudentIds = new Set<string>();
   private knownGuardianIds = new Set<string>();
   private knownCardIds = new Set<string>();
   private knownHistoryIds = new Set<string>();
@@ -571,6 +575,8 @@ class StorageService {
     this.knownFrontDesignIds.clear();
     this.knownBackDesignIds.clear();
     this.knownStudentIds.clear();
+    this.studentsMissingSchoolIds.clear();
+    this.migratingStudentIds.clear();
     this.knownGuardianIds.clear();
     this.knownCardIds.clear();
     this.knownHistoryIds.clear();
@@ -802,22 +808,45 @@ class StorageService {
         buildQuery('students'),
         (snap) => {
           this.knownStudentIds.clear();
+          this.studentsMissingSchoolIds.clear();
+          const currentYear = this.getAcademicYear();
           const list: Student[] = [];
           snap.forEach((docSnap) => {
             this.knownStudentIds.add(docSnap.id);
             const raw = docSnap.data() as Record<string, unknown>;
-            list.push({
+            const baseStudent = {
               ...(raw as unknown as Student),
               studentId: docSnap.id,
               createdAt: tsToIso(raw.createdAt),
               updatedAt: tsToIso(raw.updatedAt),
+            };
+            const validSchool: StudentSchool | undefined =
+              raw.school === 'จภ.ลป' || raw.school === 'จภ.ชร' ? raw.school : undefined;
+            const resolvedSchool = validSchool ?? deriveStudentSchool(baseStudent, currentYear);
+            const migratedClassroom = migrateLegacyStudentClassroom(baseStudent, currentYear);
+            const needsClassroomMigration =
+              migratedClassroom !== (baseStudent.classroom || '').trim();
+
+            if (!validSchool || needsClassroomMigration) {
+              this.studentsMissingSchoolIds.add(docSnap.id);
+            }
+            list.push({
+              ...baseStudent,
+              classroom: migratedClassroom,
+              school: resolvedSchool,
             });
           });
           list.sort((a, b) => a.studentId.localeCompare(b.studentId));
           this.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(list));
           waitFlags.students = true;
           maybeFinishInitial();
-          if (this.isCloudSynced) this.notifyListeners();
+          if (this.isCloudSynced) {
+            this.notifyListeners();
+            if (this.studentsMissingSchoolIds.size > 0 && this.activeUser) {
+              const syncUid = this.activeUser.uid;
+              this.enqueueWrite(() => this.migratePendingStudentsToCloud(syncUid));
+            }
+          }
         },
         (error) => {
           handleSyncError(error, OperationType.LIST, 'students');
@@ -1149,6 +1178,8 @@ class StorageService {
           await this.persistStudentDoc(st, uid);
         }
       }
+    } else if (this.studentsMissingSchoolIds.size > 0) {
+      await this.migratePendingStudentsToCloud(uid);
     }
 
     if (this.knownGuardianIds.size === 0) {
@@ -1380,11 +1411,38 @@ class StorageService {
     }
   }
 
+  private async migratePendingStudentsToCloud(uid: string): Promise<void> {
+    if (this.studentsMissingSchoolIds.size === 0) return;
+    const pendingIds = Array.from(this.studentsMissingSchoolIds).filter(
+      (id) => !this.migratingStudentIds.has(id)
+    );
+    this.studentsMissingSchoolIds.clear();
+    if (pendingIds.length === 0) return;
+
+    const pendingSet = new Set(pendingIds);
+    pendingIds.forEach((id) => this.migratingStudentIds.add(id));
+    try {
+      const localStudents = this.getStudents();
+      for (const st of localStudents) {
+        if (pendingSet.has(st.studentId) && /^[0-9]{5}$/.test(st.studentId)) {
+          await this.persistStudentDoc(st, uid);
+        }
+      }
+    } finally {
+      pendingIds.forEach((id) => this.migratingStudentIds.delete(id));
+    }
+  }
+
   private async persistStudentDoc(student: Student, uid: string): Promise<void> {
     if (!/^[0-9]{5}$/.test(student.studentId)) return;
     const docId = student.studentId;
     const docRef = doc(db, 'students', docId);
     const path = `students/${docId}`;
+
+    const resolvedSchool: StudentSchool =
+      student.school === 'จภ.ลป' || student.school === 'จภ.ชร'
+        ? student.school
+        : deriveStudentSchool(student, this.getAcademicYear());
 
     const basePayload: Record<string, unknown> = {
       studentId: docId,
@@ -1394,6 +1452,7 @@ class StorageService {
       nickname: stripControlChars(student.nickname || '', 80),
       level: student.level === 'มัธยมศึกษาตอนปลาย' ? 'มัธยมศึกษาตอนปลาย' : 'มัธยมศึกษาตอนต้น',
       classroom: stripControlChars(student.classroom || '1', 30) || '1',
+      school: resolvedSchool,
       entryYear: Math.round(clampNum(student.entryYear, 2500, 2700, 2569)),
       updatedAt: serverTimestamp(),
     };
@@ -2495,7 +2554,20 @@ class StorageService {
     if (saved) {
       try {
         const loaded: Student[] = JSON.parse(saved);
-        if (Array.isArray(loaded)) return loaded;
+        if (Array.isArray(loaded)) {
+          const currentYear = this.getAcademicYear();
+          return loaded.map((st) => {
+            const preservedSchool: StudentSchool =
+              st.school === 'จภ.ลป' || st.school === 'จภ.ชร'
+                ? st.school
+                : deriveStudentSchool(st, currentYear);
+            return {
+              ...st,
+              classroom: migrateLegacyStudentClassroom(st, currentYear),
+              school: preservedSchool,
+            };
+          });
+        }
       } catch (e) {
         console.error(e);
       }

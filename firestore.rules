@@ -60,6 +60,10 @@ service cloud.firestore {
       return level in ['มัธยมศึกษาตอนต้น', 'มัธยมศึกษาตอนปลาย'];
     }
 
+    function isValidSchool(school) {
+      return school is string && school.size() >= 1 && school.size() <= 20 && school in ['จภ.ลป', 'จภ.ชร'];
+    }
+
     // --- VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP) ---
     function isValidAdminDoc(data) {
       return data.keys().hasAll(['email', 'role', 'createdAt', 'updatedAt'])
@@ -211,11 +215,11 @@ service cloud.firestore {
     function isValidStudent(data, docId) {
       return data.keys().hasAll([
           'studentId', 'ownerId', 'prefix', 'firstName', 'lastName',
-          'level', 'classroom', 'entryYear', 'createdAt', 'updatedAt'
+          'level', 'classroom', 'school', 'entryYear', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'studentId', 'ownerId', 'prefix', 'firstName', 'lastName', 'nickname',
-          'level', 'classroom', 'entryYear', 'createdAt', 'updatedAt'
+          'level', 'classroom', 'school', 'entryYear', 'createdAt', 'updatedAt'
         ])
         && isValidStudentCode(data.studentId) && data.studentId == docId
         && isValidId(data.ownerId)
@@ -225,6 +229,7 @@ service cloud.firestore {
         && (!('nickname' in data) || (data.nickname is string && data.nickname.size() <= 80))
         && isValidLevel(data.level)
         && data.classroom is string && data.classroom.size() >= 1 && data.classroom.size() <= 30
+        && isValidSchool(data.school)
         && data.entryYear is int && data.entryYear >= 2500 && data.entryYear <= 2700
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -498,7 +503,7 @@ service cloud.firestore {
         && (isAdmin() || existing().ownerId == request.auth.uid)
         && (
           isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly(['prefix', 'firstName', 'lastName', 'nickname', 'level', 'classroom', 'entryYear', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['prefix', 'firstName', 'lastName', 'nickname', 'level', 'classroom', 'school', 'entryYear', 'updatedAt'])
         );
       allow delete: if isValidStudentCode(studentId) && isAuthorizedAuth() && (isAdmin() || existing().ownerId == request.auth.uid);
     }

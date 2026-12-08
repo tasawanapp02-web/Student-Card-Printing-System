@@ -30,6 +30,8 @@ export interface OperatorAccount {
   updatedAt: string;
 }
 
+export type StudentSchool = 'จภ.ลป' | 'จภ.ชร';
+
 export interface Student {
   studentId: string; // 5-digit primary key e.g. "50101"
   ownerId?: string;
@@ -39,6 +41,7 @@ export interface Student {
   nickname: string;
   level: EducationLevel;
   classroom: string; // e.g. "1", "2", "3" (shown as ม.1/2)
+  school?: StudentSchool; // จภ.ลป หรือ จภ.ชร (คงค่าโรงเรียนเดิมไว้แม้เปลี่ยนห้อง)
   entryYear: number; // ปี พ.ศ. ที่เข้ารับการศึกษา e.g. 2567, 2568, 2569
   createdAt: string;
   updatedAt: string;

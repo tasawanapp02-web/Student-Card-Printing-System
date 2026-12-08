@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Student, EducationLevel, PickupCard, Guardian } from '../types';
+import { Student, StudentSchool, EducationLevel, PickupCard, Guardian } from '../types';
 import { storageService } from '../utils/storage';
 import {
   calculateCurrentGrade,
   getCurrentBuddhistYear,
   formatThaiDateShort,
   formatStudentGradeRoom,
+  deriveStudentSchool,
 } from '../utils/thaiDate';
 import {
   Users,
@@ -60,6 +61,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [levelFilter, setLevelFilter] = useState<'all' | EducationLevel>('all');
   const [gradeFilter, setGradeFilter] = useState<string>('all');
   const [classroomFilter, setClassroomFilter] = useState<string>('all');
+  const [schoolFilter, setSchoolFilter] = useState<'all' | StudentSchool>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(20);
 
@@ -74,6 +76,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     nickname: string;
     level: EducationLevel;
     classroom: string;
+    school: StudentSchool;
     entryYear: number;
   }>({
     studentId: '',
@@ -83,6 +86,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     nickname: '',
     level: 'มัธยมศึกษาตอนต้น',
     classroom: '1',
+    school: 'จภ.ชร',
     entryYear: currentAcademicYear,
   });
 
@@ -90,6 +94,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
   const [csvText, setCsvText] = useState<string>('');
   const [csvParsePreview, setCsvParsePreview] = useState<Student[]>([]);
+  const [csvHasExplicitSchool, setCsvHasExplicitSchool] = useState<boolean>(false);
 
   // Graduation Cleanup Modal
   const [isGraduationModalOpen, setIsGraduationModalOpen] = useState<boolean>(false);
@@ -101,13 +106,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [isConfirmingGradDelete, setIsConfirmingGradDelete] = useState<boolean>(false);
   const [isExecutingGraduation, setIsExecutingGraduation] = useState<boolean>(false);
 
-  // Compute available grade levels & counts based on current levelFilter
+  // Compute available grade levels & counts based on current levelFilter + schoolFilter
   const gradeOptions = useMemo(() => {
     const counts = new Map<string, number>();
     let hasGraduated = false;
 
     students.forEach((s) => {
       if (levelFilter !== 'all' && s.level !== levelFilter) return;
+      const studentSchool = s.school || deriveStudentSchool(s, currentAcademicYear);
+      if (schoolFilter !== 'all' && studentSchool !== schoolFilter) return;
       const gradeInfo = calculateCurrentGrade(s.level, s.entryYear, currentAcademicYear);
       const key = gradeInfo.isGraduated ? 'graduated' : gradeInfo.gradeLabel;
       if (gradeInfo.isGraduated) hasGraduated = true;
@@ -121,11 +128,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         ? ['ม.4', 'ม.5', 'ม.6']
         : ['ม.1', 'ม.2', 'ม.3', 'ม.4', 'ม.5', 'ม.6'];
 
-    const options = baseGrades.map((g) => ({
-      value: g,
-      label: g,
-      count: counts.get(g) || 0,
-    }));
+    const options = baseGrades
+      .map((g) => ({
+        value: g,
+        label: g,
+        count: counts.get(g) || 0,
+      }))
+      .filter((opt) => schoolFilter === 'all' || opt.count > 0);
 
     if (hasGraduated) {
       options.push({
@@ -136,49 +145,65 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
 
     return options;
-  }, [students, levelFilter, currentAcademicYear]);
+  }, [students, levelFilter, schoolFilter, currentAcademicYear]);
 
-  // Compute available classrooms & counts based on levelFilter + gradeFilter
+  // Compute available classrooms & counts based on levelFilter + gradeFilter + schoolFilter
+  // When schoolFilter === 'all', split duplicate grade/room names across schools (e.g. ม.1/1 (จภ.ชร) & ม.1/1 (จภ.ลป))
   const classroomOptions = useMemo(() => {
-    const groups = new Map<string, { count: number; formattedLabels: Set<string> }>();
+    const groups = new Map<
+      string,
+      { gradeRoom: string; school: StudentSchool; count: number }
+    >();
+    const schoolsByRoom = new Map<string, Set<StudentSchool>>();
 
     students.forEach((s) => {
       if (levelFilter !== 'all' && s.level !== levelFilter) return;
+      const studentSchool = s.school || deriveStudentSchool(s, currentAcademicYear);
+      if (schoolFilter !== 'all' && studentSchool !== schoolFilter) return;
+
       const gradeInfo = calculateCurrentGrade(s.level, s.entryYear, currentAcademicYear);
       const gradeKey = gradeInfo.isGraduated ? 'graduated' : gradeInfo.gradeLabel;
       if (gradeFilter !== 'all' && gradeKey !== gradeFilter) return;
 
-      const room = s.classroom.trim();
-      if (!room) return;
       const formatted = formatStudentGradeRoom(s, currentAcademicYear);
-      const existing = groups.get(room);
+      if (!formatted) return;
+
+      const key = `${formatted}||${studentSchool}`;
+      const existing = groups.get(key);
       if (existing) {
         existing.count += 1;
-        existing.formattedLabels.add(formatted);
       } else {
-        groups.set(room, { count: 1, formattedLabels: new Set([formatted]) });
+        groups.set(key, { gradeRoom: formatted, school: studentSchool, count: 1 });
+      }
+
+      const schoolSet = schoolsByRoom.get(formatted);
+      if (schoolSet) {
+        schoolSet.add(studentSchool);
+      } else {
+        schoolsByRoom.set(formatted, new Set([studentSchool]));
       }
     });
 
     return Array.from(groups.entries())
-      .sort(([a], [b]) => a.localeCompare(b, 'th', { numeric: true, sensitivity: 'base' }))
-      .map(([room, { count, formattedLabels }]) => {
-        const cleanRoom = room.replace(/^ชั้น\s*/i, '').replace(/^ห้อง\s*/i, '').trim();
-        const label =
-          formattedLabels.size === 1
-            ? Array.from(formattedLabels)[0]
-            : cleanRoom.includes('/')
-            ? cleanRoom.startsWith('ม.')
-              ? cleanRoom
-              : `ม.${cleanRoom}`
-            : `ห้อง ${cleanRoom}`;
+      .sort(([, a], [, b]) => {
+        const cmp = a.gradeRoom.localeCompare(b.gradeRoom, 'th', {
+          numeric: true,
+          sensitivity: 'base',
+        });
+        if (cmp !== 0) return cmp;
+        return a.school.localeCompare(b.school, 'th');
+      })
+      .map(([key, { gradeRoom, school, count }]) => {
+        const isDuplicateAcrossSchools =
+          schoolFilter === 'all' && (schoolsByRoom.get(gradeRoom)?.size || 0) > 1;
+        const label = isDuplicateAcrossSchools ? `${gradeRoom} (${school})` : gradeRoom;
         return {
-          value: room,
+          value: key,
           label,
           count,
         };
       });
-  }, [students, levelFilter, gradeFilter, currentAcademicYear]);
+  }, [students, levelFilter, gradeFilter, schoolFilter, currentAcademicYear]);
 
   // Keep gradeFilter & classroomFilter valid when parent filters change
   useEffect(() => {
@@ -193,6 +218,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   }, [classroomFilter, classroomOptions]);
 
+  const schoolCounts = useMemo(() => {
+    const counts: Record<StudentSchool, number> = { 'จภ.ชร': 0, 'จภ.ลป': 0 };
+    students.forEach((s) => {
+      const school = s.school || deriveStudentSchool(s, currentAcademicYear);
+      counts[school] = (counts[school] || 0) + 1;
+    });
+    return counts;
+  }, [students, currentAcademicYear]);
+
   // Filter students
   const filteredStudents = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -205,8 +239,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       const matchesGrade = gradeFilter === 'all' || gradeKey === gradeFilter;
       if (!matchesGrade) return false;
 
-      const matchesClassroom =
-        classroomFilter === 'all' || s.classroom.trim() === classroomFilter;
+      const studentSchool = s.school || deriveStudentSchool(s, currentAcademicYear);
+      const matchesSchool = schoolFilter === 'all' || studentSchool === schoolFilter;
+      if (!matchesSchool) return false;
+
+      const formattedGradeRoom = formatStudentGradeRoom(s, currentAcademicYear);
+      let matchesClassroom = true;
+      if (classroomFilter !== 'all') {
+        const sepIdx = classroomFilter.indexOf('||');
+        if (sepIdx !== -1) {
+          const targetRoom = classroomFilter.slice(0, sepIdx);
+          const targetSchool = classroomFilter.slice(sepIdx + 2);
+          matchesClassroom =
+            formattedGradeRoom === targetRoom && studentSchool === targetSchool;
+        } else {
+          matchesClassroom =
+            formattedGradeRoom === classroomFilter || s.classroom.trim() === classroomFilter;
+        }
+      }
       if (!matchesClassroom) return false;
 
       if (!q) return true;
@@ -216,16 +266,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         s.lastName.toLowerCase().includes(q) ||
         s.nickname.toLowerCase().includes(q) ||
         s.classroom.toLowerCase().includes(q) ||
+        studentSchool.toLowerCase().includes(q) ||
         gradeInfo.gradeLabel.toLowerCase().includes(q) ||
-        formatStudentGradeRoom(s, currentAcademicYear).toLowerCase().includes(q)
+        formattedGradeRoom.toLowerCase().includes(q)
       );
     });
-  }, [students, levelFilter, gradeFilter, classroomFilter, searchQuery, currentAcademicYear]);
+  }, [students, levelFilter, gradeFilter, classroomFilter, schoolFilter, searchQuery, currentAcademicYear]);
 
   // Reset to page 1 when filters or page size change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, levelFilter, gradeFilter, classroomFilter, pageSize]);
+  }, [searchQuery, levelFilter, gradeFilter, classroomFilter, schoolFilter, pageSize]);
 
   // Pagination calculations
   const totalFilteredCount = filteredStudents.length;
@@ -270,13 +321,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     searchQuery.trim() !== '' ||
     levelFilter !== 'all' ||
     gradeFilter !== 'all' ||
-    classroomFilter !== 'all';
+    classroomFilter !== 'all' ||
+    schoolFilter !== 'all';
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setLevelFilter('all');
     setGradeFilter('all');
     setClassroomFilter('all');
+    setSchoolFilter('all');
     setCurrentPage(1);
   };
 
@@ -291,6 +344,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       nickname: '',
       level: 'มัธยมศึกษาตอนต้น',
       classroom: '1',
+      school: 'จภ.ชร',
       entryYear: currentAcademicYear,
     });
     setIsFormModalOpen(true);
@@ -307,6 +361,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       nickname: student.nickname,
       level: student.level,
       classroom: student.classroom,
+      school: student.school || deriveStudentSchool(student, currentAcademicYear),
       entryYear: student.entryYear,
     });
     setIsFormModalOpen(true);
@@ -347,6 +402,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
 
     const nowIso = new Date().toISOString();
+    const resolvedSchool: StudentSchool =
+      formData.school === 'จภ.ลป' || formData.school === 'จภ.ชร'
+        ? formData.school
+        : deriveStudentSchool(
+            {
+              level: formData.level,
+              entryYear: cleanEntryYear,
+              classroom: cleanClassroom,
+            },
+            currentAcademicYear
+          );
     let updatedList: Student[];
 
     if (editingStudent) {
@@ -360,6 +426,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               nickname: cleanNickname,
               level: formData.level,
               classroom: cleanClassroom,
+              school: resolvedSchool,
               entryYear: cleanEntryYear,
               updatedAt: nowIso,
             }
@@ -375,6 +442,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         nickname: cleanNickname,
         level: formData.level,
         classroom: cleanClassroom,
+        school: resolvedSchool,
         entryYear: cleanEntryYear,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -443,6 +511,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     let levelIdx = 5;
     let roomIdx = 6;
     let yearIdx = 7;
+    let schoolIdx = -1;
 
     let startIndex = 0;
 
@@ -470,11 +539,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           levelIdx = idx;
         } else if (cleanCol.includes('ห้อง') || cleanCol.toLowerCase().includes('room')) {
           roomIdx = idx;
+        } else if (cleanCol.includes('โรงเรียน') || cleanCol.toLowerCase().includes('school')) {
+          schoolIdx = idx;
         } else if (cleanCol.includes('ปี') || cleanCol.includes('พ.ศ.')) {
           yearIdx = idx;
         }
       });
     }
+    setCsvHasExplicitSchool(schoolIdx >= 0);
 
     for (let i = startIndex; i < rawLines.length; i++) {
       const cols = splitLine(rawLines[i]);
@@ -541,6 +613,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }
 
         if (/^\d{5}$/.test(studentId) && firstName) {
+          const rawSchool = schoolIdx >= 0 ? cleanField(cols[schoolIdx] || '', 20) : '';
+          const explicitSchool: StudentSchool | undefined =
+            rawSchool === 'จภ.ลป' || rawSchool === 'จภ.ชร' ? rawSchool : undefined;
+          const existingStudent = students.find((st) => st.studentId === studentId);
+          const school: StudentSchool =
+            explicitSchool ??
+            existingStudent?.school ??
+            deriveStudentSchool(
+              {
+                level,
+                entryYear,
+                classroom,
+              },
+              currentAcademicYear
+            );
           parsed.push({
             studentId,
             prefix,
@@ -549,6 +636,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             nickname,
             level,
             classroom,
+            school,
             entryYear,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -566,9 +654,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       return;
     }
 
-    // Upsert or merge
+    // Upsert or merge (preserve existing school when CSV doesn't explicitly override it)
     const existingMap = new Map(students.map((s) => [s.studentId, s]));
-    csvParsePreview.forEach((s) => existingMap.set(s.studentId, s));
+    csvParsePreview.forEach((s) => {
+      const existing = existingMap.get(s.studentId);
+      const preservedSchool =
+        !csvHasExplicitSchool && existing?.school ? existing.school : s.school;
+      existingMap.set(s.studentId, {
+        ...s,
+        school: preservedSchool,
+      });
+    });
     const merged = Array.from(existingMap.values());
 
     setStudents(merged);
@@ -576,6 +672,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setIsImportModalOpen(false);
     setCsvText('');
     setCsvParsePreview([]);
+    setCsvHasExplicitSchool(false);
     onNotify(`นำเข้าข้อมูลนักเรียนจำนวน ${csvParsePreview.length} คน เรียบร้อยแล้ว`, 'success');
   };
 
@@ -630,12 +727,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         );
       });
 
+      const studentSchool = s.school || deriveStudentSchool(s, currentAcademicYear);
       return (
         s.studentId.includes(q) ||
         s.firstName.toLowerCase().includes(q) ||
         s.lastName.toLowerCase().includes(q) ||
         s.nickname.toLowerCase().includes(q) ||
         s.classroom.toLowerCase().includes(q) ||
+        studentSchool.toLowerCase().includes(q) ||
         formatStudentGradeRoom(s, currentAcademicYear).toLowerCase().includes(q) ||
         matchesGuardian
       );
@@ -854,6 +953,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               ))}
             </select>
 
+            <select
+              aria-label="เลือกโรงเรียน"
+              value={schoolFilter}
+              onChange={(e) => setSchoolFilter(e.target.value as 'all' | StudentSchool)}
+              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 font-medium font-sarabun cursor-pointer"
+            >
+              <option value="all">ทุกโรงเรียน ({students.length} คน)</option>
+              <option value="จภ.ชร">จภ.ชร ({schoolCounts['จภ.ชร']} คน)</option>
+              <option value="จภ.ลป">จภ.ลป ({schoolCounts['จภ.ลป']} คน)</option>
+            </select>
+
             {hasActiveFilters && (
               <button
                 type="button"
@@ -886,6 +996,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 <th className="py-3 px-4">ชื่อเล่น</th>
                 <th className="py-3 px-4">ช่วงชั้น</th>
                 <th className="py-3 px-4">ระดับ/ห้อง</th>
+                <th className="py-3 px-4">โรงเรียน</th>
                 <th className="py-3 px-4">ปีที่เข้าศึกษา (พ.ศ.)</th>
                 <th className="py-3 px-4">ระดับชั้นคำนวณอัตโนมัติ</th>
                 <th className="py-3 px-4 text-center">จัดการ</th>
@@ -895,6 +1006,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               {paginatedStudents.length > 0 ? (
                 paginatedStudents.map((s) => {
                   const gradeInfo = calculateCurrentGrade(s.level, s.entryYear, currentAcademicYear);
+                  const studentSchool = s.school || deriveStudentSchool(s, currentAcademicYear);
                   return (
                     <tr key={s.studentId} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-blue-600">
@@ -920,6 +1032,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </td>
                       <td className="py-3 px-4 font-medium">
                         {formatStudentGradeRoom(s, currentAcademicYear)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            studentSchool === 'จภ.ลป'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-sky-50 text-sky-700 border-sky-200'
+                          }`}
+                        >
+                          {studentSchool}
+                        </span>
                       </td>
                       <td className="py-3 px-4 text-slate-600">
                         พ.ศ. {s.entryYear}
@@ -972,7 +1095,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-slate-400">
                     ไม่พบข้อมูลนักเรียนที่ตรงกับเงื่อนไขการค้นหา
                   </td>
                 </tr>
@@ -1199,8 +1322,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
               </div>
 
-              {/* Classroom & Entry Year */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Classroom, Entry Year & School */}
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">ห้องเรียน</label>
                   <input
@@ -1208,13 +1331,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     maxLength={30}
                     value={formData.classroom}
                     onChange={(e) => setFormData({ ...formData, classroom: e.target.value })}
-                    placeholder="เช่น 1, 2 หรือ 1/2"
+                    placeholder="เช่น 1, 2 หรือ 1/1"
                     className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-sarabun"
                   />
                 </div>
                 <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">โรงเรียน</label>
+                  <select
+                    value={formData.school}
+                    onChange={(e) =>
+                      setFormData({ ...formData, school: e.target.value as StudentSchool })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white font-sarabun"
+                  >
+                    <option value="จภ.ชร">จภ.ชร</option>
+                    <option value="จภ.ลป">จภ.ลป</option>
+                  </select>
+                </div>
+                <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    ปี พ.ศ. ที่เข้ารับการศึกษา
+                    ปี พ.ศ. ที่เข้าศึกษา
                   </label>
                   <input
                     type="number"
@@ -1227,14 +1363,31 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
               </div>
 
-              {/* Preview Calculated Grade */}
-              <div className="p-3 bg-blue-50 rounded-xl border border-blue-200 text-xs text-blue-900">
-                <div className="font-semibold flex items-center gap-1.5 mb-1">
+              {/* Preview Calculated Grade & School */}
+              <div className="p-3 bg-blue-50 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1">
+                <div className="font-semibold flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
-                  การคำนวณระดับชั้นอัตโนมัติในปีการศึกษา {currentAcademicYear}:
+                  การคำนวณระดับชั้นและโรงเรียนในปีการศึกษา {currentAcademicYear}:
                 </div>
-                <div className="text-[11px] text-blue-700 font-sarabun">
-                  {calculateCurrentGrade(formData.level, formData.entryYear, currentAcademicYear).gradeLabel} • อายุบัตรรับส่ง 3 ปีการศึกษา
+                <div className="text-[11px] text-blue-700 font-sarabun flex flex-wrap items-center gap-2">
+                  <span>
+                    {formatStudentGradeRoom(
+                      {
+                        level: formData.level,
+                        entryYear: formData.entryYear,
+                        classroom: formData.classroom,
+                      },
+                      currentAcademicYear
+                    )}{' '}
+                    ({calculateCurrentGrade(formData.level, formData.entryYear, currentAcademicYear).gradeLabel})
+                  </span>
+                  <span>•</span>
+                  <span>
+                    โรงเรียน:{' '}
+                    <strong className="text-blue-950">{formData.school}</strong>
+                  </span>
+                  <span>•</span>
+                  <span>อายุบัตรรับส่ง 3 ปีการศึกษา</span>
                 </div>
               </div>
 
@@ -1351,22 +1504,27 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <th className="p-2">ชื่อ - นามสกุล</th>
                         <th className="p-2">ช่วงชั้น</th>
                         <th className="p-2">ระดับ/ห้อง</th>
+                        <th className="p-2">โรงเรียน</th>
                         <th className="p-2">ปีเข้า (พ.ศ.)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {csvParsePreview.slice(0, 10).map((p, idx) => (
-                        <tr key={idx}>
-                          <td className="p-2 font-mono font-bold text-blue-600">{p.studentId}</td>
-                          <td className="p-2">
-                            {p.prefix}
-                            {p.firstName} {p.lastName}
-                          </td>
-                          <td className="p-2">{p.level}</td>
-                          <td className="p-2">{formatStudentGradeRoom(p, currentAcademicYear)}</td>
-                          <td className="p-2">{p.entryYear}</td>
-                        </tr>
-                      ))}
+                      {csvParsePreview.slice(0, 10).map((p, idx) => {
+                        const previewSchool = p.school || deriveStudentSchool(p, currentAcademicYear);
+                        return (
+                          <tr key={idx}>
+                            <td className="p-2 font-mono font-bold text-blue-600">{p.studentId}</td>
+                            <td className="p-2">
+                              {p.prefix}
+                              {p.firstName} {p.lastName}
+                            </td>
+                            <td className="p-2">{p.level}</td>
+                            <td className="p-2">{formatStudentGradeRoom(p, currentAcademicYear)}</td>
+                            <td className="p-2 font-semibold">{previewSchool}</td>
+                            <td className="p-2">{p.entryYear}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                   {csvParsePreview.length > 10 && (
@@ -1654,6 +1812,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 {s.level === 'มัธยมศึกษาตอนต้น' ? 'ม.ต้น' : 'ม.ปลาย'}
                               </span>
                               <span>{formatStudentGradeRoom(s, currentAcademicYear)}</span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-semibold border ${
+                                  (s.school || deriveStudentSchool(s, currentAcademicYear)) === 'จภ.ลป'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-sky-50 text-sky-700 border-sky-200'
+                                }`}
+                              >
+                                {s.school || deriveStudentSchool(s, currentAcademicYear)}
+                              </span>
                               <span>•</span>
                               <span>เข้าศึกษา พ.ศ. {s.entryYear}</span>
                               <span>•</span>

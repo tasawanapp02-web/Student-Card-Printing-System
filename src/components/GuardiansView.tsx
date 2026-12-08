@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Guardian, PickupCard, Student, CardDesignConfig, EducationLevel } from '../types';
+import { Guardian, PickupCard, Student, StudentSchool, CardDesignConfig, EducationLevel } from '../types';
 import { storageService } from '../utils/storage';
 import { formatFileSize, precompressAvatarPhoto } from '../utils/imageOptimizer';
 import {
@@ -9,6 +9,7 @@ import {
   calculateCurrentGrade,
   getCurrentBuddhistYear,
   formatStudentGradeRoom,
+  deriveStudentSchool,
 } from '../utils/thaiDate';
 import { ThaiDatePicker } from './ThaiDatePicker';
 import { CardPreview } from './CardPreview';
@@ -222,6 +223,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
     nickname: string;
     level: EducationLevel;
     classroom: string;
+    school: StudentSchool;
     entryYear: number;
   }>({
     studentId: '',
@@ -231,6 +233,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
     nickname: '',
     level: 'มัธยมศึกษาตอนต้น',
     classroom: '1',
+    school: 'จภ.ชร',
     entryYear: getCurrentBuddhistYear(),
   });
 
@@ -407,6 +410,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
 
   // Open Student Edit modal (from Pair modal)
   const handleOpenEditStudent = (student: Student) => {
+    const academicYear = storageService.getAcademicYear() || getCurrentBuddhistYear();
     setStudentEditForm({
       studentId: student.studentId,
       prefix: student.prefix,
@@ -415,6 +419,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
       nickname: student.nickname || '',
       level: student.level,
       classroom: student.classroom,
+      school: student.school || deriveStudentSchool(student, academicYear),
       entryYear: student.entryYear,
     });
     setIsStudentEditModalOpen(true);
@@ -438,6 +443,19 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
       : getCurrentBuddhistYear();
 
     const nowIso = new Date().toISOString();
+    const cleanClassroom = cleanText(studentEditForm.classroom, 30) || '1';
+    const academicYear = storageService.getAcademicYear() || getCurrentBuddhistYear();
+    const resolvedSchool: StudentSchool =
+      studentEditForm.school === 'จภ.ลป' || studentEditForm.school === 'จภ.ชร'
+        ? studentEditForm.school
+        : deriveStudentSchool(
+            {
+              level: studentEditForm.level,
+              entryYear: cleanEntryYear,
+              classroom: cleanClassroom,
+            },
+            academicYear
+          );
     const updatedStudents = students.map((s) =>
       s.studentId === studentEditForm.studentId
         ? {
@@ -447,7 +465,8 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
             lastName: cleanLastName,
             nickname: cleanText(studentEditForm.nickname, 80),
             level: studentEditForm.level,
-            classroom: cleanText(studentEditForm.classroom, 30) || '1',
+            classroom: cleanClassroom,
+            school: resolvedSchool,
             entryYear: cleanEntryYear,
             updatedAt: nowIso,
           }
@@ -2961,7 +2980,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">ห้องเรียน</label>
                   <input
@@ -2971,6 +2990,22 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                     onChange={(e) => setStudentEditForm({ ...studentEditForm, classroom: e.target.value })}
                     className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-sarabun"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">โรงเรียน</label>
+                  <select
+                    value={studentEditForm.school}
+                    onChange={(e) =>
+                      setStudentEditForm({
+                        ...studentEditForm,
+                        school: e.target.value as StudentSchool,
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white font-sarabun"
+                  >
+                    <option value="จภ.ชร">จภ.ชร</option>
+                    <option value="จภ.ลป">จภ.ลป</option>
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">ปี พ.ศ. เข้าศึกษา</label>
