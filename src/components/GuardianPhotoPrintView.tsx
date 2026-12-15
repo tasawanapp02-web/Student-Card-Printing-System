@@ -841,20 +841,37 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setIsUploading(true);
-    let uploadedCount = 0;
+    let newUploadedCount = 0;
+    let duplicateCount = 0;
     const newlyUploadedIds: string[] = [];
 
     try {
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) continue;
         const summary = await storageService.uploadGuardianPhoto(file, file.name);
-        uploadedCount++;
+        if (summary.isDuplicate) {
+          duplicateCount++;
+        } else {
+          newUploadedCount++;
+        }
         newlyUploadedIds.push(summary.photoAssetId);
       }
-      if (uploadedCount > 0) {
-        setSelectedIds((prev) => [...prev, ...newlyUploadedIds]);
+      if (newlyUploadedIds.length > 0) {
+        setSelectedIds((prev) => Array.from(new Set([...prev, ...newlyUploadedIds])));
         setUsageSummary(storageService.getFirestoreUsageSummary());
-        onNotify(`อัปโหลดรูปผู้ปกครองสำเร็จ ${uploadedCount} รูป และเลือกพร้อมพิมพ์แล้ว`, 'success');
+        if (duplicateCount > 0 && newUploadedCount === 0) {
+          onNotify(
+            `พบไฟล์รูปภาพที่มีอยู่ในระบบแล้ว ${duplicateCount} รูป ระบบได้เลือกรูปที่มีอยู่ในระบบให้ใช้งานแทนการอัปโหลดซ้ำ`,
+            'info'
+          );
+        } else if (duplicateCount > 0 && newUploadedCount > 0) {
+          onNotify(
+            `อัปโหลดรูปใหม่ ${newUploadedCount} รูป และพบไฟล์ซ้ำที่มีอยู่ในระบบแล้ว ${duplicateCount} รูป (ใช้รูปที่มีในระบบ)`,
+            'info'
+          );
+        } else {
+          onNotify(`อัปโหลดรูปผู้ปกครองสำเร็จ ${newUploadedCount} รูป และเลือกพร้อมพิมพ์แล้ว`, 'success');
+        }
       } else {
         onNotify('กรุณาเลือกไฟล์รูปภาพที่ถูกต้อง', 'error');
       }

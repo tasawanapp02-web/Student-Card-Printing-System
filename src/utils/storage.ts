@@ -196,6 +196,8 @@ export interface UploadedImageSummary {
   width: number;
   height: number;
   dataUrl: string;
+  isDuplicate?: boolean;
+  existingFileName?: string;
 }
 
 export interface CloudSyncState {
@@ -2331,6 +2333,50 @@ class StorageService {
     }
   }
 
+  private findMatchingImageAsset(
+    compressed: CompressedImageResult,
+    category: ImageAssetCategory,
+    fileName: string
+  ): ImageAsset | undefined {
+    const assets = this.getImageAssets(category);
+    const lowerName = fileName.trim().toLowerCase();
+
+    // 1. Exact compressed image content match
+    if (compressed.dataUrl) {
+      const byDataUrl = assets.find((a) => a.dataUrl && a.dataUrl === compressed.dataUrl);
+      if (byDataUrl) return byDataUrl;
+    }
+
+    // 2. Exact filename + original byte size + pixel dimensions match (covers Storage-only large images)
+    return assets.find(
+      (a) =>
+        a.fileName.trim().toLowerCase() === lowerName &&
+        a.originalSize === compressed.originalSize &&
+        a.width === compressed.width &&
+        a.height === compressed.height
+    );
+  }
+
+  public async checkDuplicateImageFile(
+    file: File,
+    category: ImageAssetCategory
+  ): Promise<{ isDuplicate: boolean; existingAsset?: ImageAsset }> {
+    const compressed =
+      category === 'front_bg' || category === 'back_bg'
+        ? await compressCardImage(file)
+        : category === 'qr_code' || category === 'school_logo'
+        ? await compressElementImage(file)
+        : await compressAvatarPhoto(file);
+
+    const normalizedFileName =
+      category === 'guardian_photo'
+        ? `${sanitizeFileName(file.name).replace(/\.[^.]+$/, '')}.${compressed.extension}`
+        : sanitizeFileName(file.name || `image.${compressed.extension}`);
+
+    const existing = this.findMatchingImageAsset(compressed, category, normalizedFileName);
+    return existing ? { isDuplicate: true, existingAsset: existing } : { isDuplicate: false };
+  }
+
   private async uploadAndRegisterImageAsset(params: {
     compressed: CompressedImageResult;
     category: ImageAssetCategory;
@@ -2344,6 +2390,26 @@ class StorageService {
     }
 
     const { compressed, category, fileName, storagePath, customMetadata } = params;
+
+    const existingDuplicate = this.findMatchingImageAsset(compressed, category, fileName);
+    if (existingDuplicate) {
+      const existingUrl = existingDuplicate.storageUrl || `firestore-asset://${existingDuplicate.id}`;
+      return {
+        url: existingUrl,
+        storagePath: existingDuplicate.storagePath || '',
+        assetId: existingDuplicate.id,
+        storageBackend: existingDuplicate.storageBackend,
+        originalSize: existingDuplicate.originalSize,
+        compressedSize: existingDuplicate.compressedSize,
+        contentType: existingDuplicate.contentType,
+        width: existingDuplicate.width,
+        height: existingDuplicate.height,
+        dataUrl: existingDuplicate.dataUrl || compressed.dataUrl,
+        isDuplicate: true,
+        existingFileName: existingDuplicate.fileName,
+      };
+    }
+
     const assetId = sanitizeId(`img_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, 'img');
 
     const hasFirestoreData =
@@ -2519,7 +2585,11 @@ class StorageService {
 
     this.saveDesignerSamplePhoto(summary.url, summary.storagePath, summary.assetId);
 
-    if (oldPath && oldPath !== summary.storagePath) {
+    if (
+      oldPath &&
+      oldPath !== summary.storagePath &&
+      !this.cloudImageAssets.some((a) => a.storagePath === oldPath)
+    ) {
       void this.deleteStorageObjectQuietly(oldPath);
     }
 
@@ -2537,6 +2607,8 @@ class StorageService {
     storageBackend: 'both' | 'storage' | 'firestore';
     originalSize: number;
     compressedSize: number;
+    isDuplicate?: boolean;
+    existingFileName?: string;
   }> {
     const compressed = await compressAvatarPhoto(file);
     const uid = this.getCurrentUid();
@@ -2562,12 +2634,14 @@ class StorageService {
 
     return {
       photoUrl: summary.url,
-      photoFileName,
+      photoFileName: summary.existingFileName || photoFileName,
       photoStoragePath: summary.storagePath,
       photoAssetId: summary.assetId,
       storageBackend: summary.storageBackend,
       originalSize: summary.originalSize,
       compressedSize: summary.compressedSize,
+      isDuplicate: summary.isDuplicate,
+      existingFileName: summary.existingFileName,
     };
   }
 

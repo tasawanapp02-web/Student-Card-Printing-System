@@ -12,6 +12,7 @@ import {
   formatThaiDateFull,
   formatThaiDateShort,
 } from '../utils/thaiDate';
+import { formatThaiPhoneDisplay } from '../utils/phone';
 
 export interface RegistryPrintSheetProps {
   student: Student;
@@ -625,7 +626,7 @@ export const RegistryPrintSheet: React.FC<RegistryPrintSheetProps> = ({
                                   : 'ยกเลิก'}
                               </strong>
                             </span>
-                            {guardian?.phone ? <span>• โทร. {guardian.phone}</span> : null}
+                            {guardian?.phone ? <span>• โทร. {formatThaiPhoneDisplay(guardian.phone)}</span> : null}
                           </div>
                         )}
                       </div>

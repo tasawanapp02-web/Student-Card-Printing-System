@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Guardian, PickupCard, Student, StudentSchool, CardDesignConfig, EducationLevel } from '../types';
 import { storageService } from '../utils/storage';
 import { formatFileSize, precompressAvatarPhoto } from '../utils/imageOptimizer';
@@ -15,6 +15,7 @@ import { ThaiDatePicker } from './ThaiDatePicker';
 import { CardPreview } from './CardPreview';
 import { FirebaseImagePickerModal } from './FirebaseImagePickerModal';
 import { GUARDIAN_RELATION_ORDER } from '../utils/relations';
+import { formatThaiPhoneInput, formatThaiPhoneDisplay } from '../utils/phone';
 import {
   UserCheck,
   CreditCard,
@@ -70,6 +71,9 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
     storageService.getFrontDesigns()
   );
   const [isSavingGuardian, setIsSavingGuardian] = useState<boolean>(false);
+  const [isCheckingPhoto, setIsCheckingPhoto] = useState<boolean>(false);
+  const [duplicatePhotoNotice, setDuplicatePhotoNotice] = useState<string | null>(null);
+  const photoCheckSeqRef = useRef<number>(0);
 
   useEffect(() => {
     return storageService.subscribe(() => {
@@ -266,12 +270,16 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
     };
   }, [guardianForm.photoUrl]);
 
-  // Handle Photo File selection: instant ObjectURL preview + background pre-compression
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle Photo File selection: check duplicate in system first, then preview & pre-compress
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
+    const seq = ++photoCheckSeqRef.current;
     const previewUrl = URL.createObjectURL(file);
+    setDuplicatePhotoNotice(null);
+    setIsCheckingPhoto(true);
     setGuardianForm((prev) => ({
       ...prev,
       photoUrl: previewUrl,
@@ -281,9 +289,36 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
       selectedFile: file,
     }));
 
-    void precompressAvatarPhoto(file).catch(() => {
-      // Errors will be surfaced during submit if compression fails
-    });
+    try {
+      const dupCheck = await storageService.checkDuplicateImageFile(file, 'guardian_photo');
+      if (seq !== photoCheckSeqRef.current) return;
+
+      if (dupCheck.isDuplicate && dupCheck.existingAsset) {
+        const existing = dupCheck.existingAsset;
+        const resolvedUrl = existing.storageUrl || `firestore-asset://${existing.id}`;
+        setGuardianForm((prev) => ({
+          ...prev,
+          photoUrl: resolvedUrl,
+          photoFileName: existing.fileName,
+          photoStoragePath: existing.storagePath || '',
+          photoAssetId: existing.id,
+          selectedFile: null,
+        }));
+        const msg = `มีไฟล์รูปภาพนี้อยู่ในระบบแล้ว ("${existing.fileName}") ระบบเลือกใช้รูปที่มีในระบบให้โดยอัตโนมัติ`;
+        setDuplicatePhotoNotice(msg);
+        onNotify(msg, 'info');
+      } else {
+        void precompressAvatarPhoto(file).catch(() => {
+          // Errors will be surfaced during submit if compression fails
+        });
+      }
+    } catch {
+      // Compression errors will be surfaced during submit if needed
+    } finally {
+      if (seq === photoCheckSeqRef.current) {
+        setIsCheckingPhoto(false);
+      }
+    }
   };
 
   // Save Guardian
@@ -294,15 +329,17 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
 
     const cleanFirstName = cleanText(guardianForm.firstName, 120);
     const cleanLastName = cleanText(guardianForm.lastName, 120);
-    const cleanPhone = cleanText(guardianForm.phone, 40);
+    const rawPhone = cleanText(guardianForm.phone, 40);
+    const phoneDigits = rawPhone.replace(/\D/g, '');
+    const cleanPhone = rawPhone ? formatThaiPhoneInput(rawPhone) : '';
 
     if (!cleanFirstName || !cleanLastName) {
       onNotify('กรุณาระบุชื่อและนามสกุลผู้ปกครอง', 'error');
       return;
     }
 
-    if (cleanPhone && !/^[0-9+\-\s(),.ต่อextEXT]+$/.test(cleanPhone)) {
-      onNotify('เบอร์โทรศัพท์ควรประกอบด้วยตัวเลขหรือเครื่องหมาย - + ( ) เท่านั้น', 'error');
+    if (rawPhone && (phoneDigits.length !== 10 || !/^\d{2}-\d{4}-\d{4}$/.test(cleanPhone))) {
+      onNotify('กรุณาระบุเบอร์โทรศัพท์ในรูปแบบ 00-0000-0000 (ตัวเลข 10 หลัก)', 'error');
       return;
     }
 
@@ -324,7 +361,11 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
         finalFileName = uploadRes.photoFileName;
         finalStoragePath = uploadRes.photoStoragePath;
         finalPhotoAssetId = uploadRes.photoAssetId;
-        compressionNote = ` (บีบอัดรูป ${formatFileSize(uploadRes.originalSize)} → ${formatFileSize(uploadRes.compressedSize)} และบันทึกลง Firebase)`;
+        if (uploadRes.isDuplicate) {
+          compressionNote = ` (มีไฟล์รูปภาพนี้อยู่ในระบบแล้ว ใช้รูป "${uploadRes.photoFileName}" ที่มีในระบบ)`;
+        } else {
+          compressionNote = ` (บีบอัดรูป ${formatFileSize(uploadRes.originalSize)} → ${formatFileSize(uploadRes.compressedSize)} และบันทึกลง Firebase)`;
+        }
       } catch (err) {
         console.error('Upload failed', err);
         onNotify(
@@ -392,13 +433,16 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
 
   // Open Guardian Edit modal
   const handleOpenEditGuardian = (guardian: Guardian) => {
+    photoCheckSeqRef.current += 1;
+    setIsCheckingPhoto(false);
+    setDuplicatePhotoNotice(null);
     setGuardianForm({
       id: guardian.id,
       prefix: guardian.prefix,
       firstName: guardian.firstName,
       lastName: guardian.lastName,
       relation: guardian.relation,
-      phone: guardian.phone || '',
+      phone: formatThaiPhoneDisplay(guardian.phone || ''),
       photoUrl: guardian.photoUrl || '',
       photoFileName: guardian.photoFileName || '',
       photoStoragePath: guardian.photoStoragePath || '',
@@ -1017,6 +1061,9 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              photoCheckSeqRef.current += 1;
+              setIsCheckingPhoto(false);
+              setDuplicatePhotoNotice(null);
               setGuardianForm({
                 prefix: 'นาย',
                 firstName: '',
@@ -1428,7 +1475,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                             {guardian.phone && (
                               <span className="text-slate-500 font-mono flex items-center gap-1">
                                 <Phone className="w-3 h-3" />
-                                {guardian.phone}
+                                {formatThaiPhoneDisplay(guardian.phone)}
                               </span>
                             )}
                           </div>
@@ -1593,7 +1640,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                         {g.firstName} {g.lastName}
                       </td>
                       <td className="py-3 px-4 text-blue-600 font-semibold">{g.relation}</td>
-                      <td className="py-3 px-4 text-slate-600 font-mono">{g.phone || '-'}</td>
+                      <td className="py-3 px-4 text-slate-600 font-mono">{formatThaiPhoneDisplay(g.phone) || '-'}</td>
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
                         <div className="flex items-center gap-1.5">
                           <FileImage className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -1734,8 +1781,19 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                         ไฟล์: {guardianForm.photoFileName}
                       </div>
                     )}
+                    {isCheckingPhoto && (
+                      <div className="text-[11px] text-blue-600 font-medium font-sarabun">
+                        กำลังตรวจสอบไฟล์รูปภาพซ้ำในระบบ...
+                      </div>
+                    )}
                   </div>
                 </div>
+                {duplicatePhotoNotice && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-sarabun flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{duplicatePhotoNotice}</span>
+                  </div>
+                )}
               </div>
 
               {/* Prefix, First, Last */}
@@ -1805,11 +1863,14 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์</label>
                   <input
-                    type="text"
-                    maxLength={40}
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={12}
                     value={guardianForm.phone}
-                    onChange={(e) => setGuardianForm({ ...guardianForm, phone: e.target.value })}
-                    placeholder="เช่น 081-234-5678"
+                    onChange={(e) =>
+                      setGuardianForm({ ...guardianForm, phone: formatThaiPhoneInput(e.target.value) })
+                    }
+                    placeholder="00-0000-0000"
                     className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
                   />
                 </div>
@@ -1825,10 +1886,14 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingGuardian}
+                  disabled={isSavingGuardian || isCheckingPhoto}
                   className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs disabled:opacity-60 cursor-pointer"
                 >
-                  {isSavingGuardian ? 'กำลังบีบอัดและอัปโหลดรูป...' : 'บันทึกข้อมูลผู้ปกครอง'}
+                  {isCheckingPhoto
+                    ? 'กำลังตรวจสอบรูปภาพ...'
+                    : isSavingGuardian
+                    ? 'กำลังบีบอัดและอัปโหลดรูป...'
+                    : 'บันทึกข้อมูลผู้ปกครอง'}
                 </button>
               </div>
             </form>
@@ -2232,6 +2297,9 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
+                                  photoCheckSeqRef.current += 1;
+                                  setIsCheckingPhoto(false);
+                                  setDuplicatePhotoNotice(null);
                                   setGuardianForm({
                                     prefix: 'นาย',
                                     firstName: '',
@@ -2303,7 +2371,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                                         </div>
                                         <div className="flex items-center gap-2 text-[11px] text-slate-500 font-sarabun">
                                           <span className="text-blue-700 font-semibold">{g.relation}</span>
-                                          {g.phone && <span className="font-mono">• {g.phone}</span>}
+                                          {g.phone && <span className="font-mono">• {formatThaiPhoneDisplay(g.phone)}</span>}
                                         </div>
                                       </div>
                                     </div>
@@ -2351,7 +2419,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                                     </div>
                                     <div className="text-[11px] text-blue-700 font-semibold">
                                       {selectedGuardian.relation}
-                                      {selectedGuardian.phone && ` • โทร ${selectedGuardian.phone}`}
+                                      {selectedGuardian.phone && ` • โทร ${formatThaiPhoneDisplay(selectedGuardian.phone)}`}
                                     </div>
                                   </div>
                                 </div>
@@ -2651,7 +2719,7 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
                                   </div>
                                   <div className="text-[11px] text-slate-500">
                                     {selectedGuardian.relation}
-                                    {selectedGuardian.phone ? ` • ${selectedGuardian.phone}` : ''}
+                                    {selectedGuardian.phone ? ` • ${formatThaiPhoneDisplay(selectedGuardian.phone)}` : ''}
                                   </div>
                                 </div>
                               ) : (
@@ -3051,6 +3119,9 @@ export const GuardiansView: React.FC<GuardiansViewProps> = ({
         title="เลือกไฟล์รูปถ่ายผู้ปกครองจากฐานข้อมูล Firebase"
         onNotify={onNotify}
         onSelect={(asset) => {
+          photoCheckSeqRef.current += 1;
+          setIsCheckingPhoto(false);
+          setDuplicatePhotoNotice(null);
           setGuardianForm((prev) => ({
             ...prev,
             photoUrl: asset.storageUrl || `firestore-asset://${asset.id}`,

@@ -17,6 +17,7 @@ import {
   GUARDIAN_RELATION_ORDER,
   sortCardsByGuardianRelation,
 } from '../utils/relations';
+import { formatThaiPhoneDisplay } from '../utils/phone';
 import { CardPreview } from './CardPreview';
 import { RegistryPrintSheet } from './RegistryPrintSheet';
 import {
@@ -85,14 +86,7 @@ export const GuardianCardRegistryView: React.FC<GuardianCardRegistryViewProps> =
   // Unified Student Search State (รหัสนักเรียน, ชื่อ, สกุล, ชั้น)
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearchResultPicked, setIsSearchResultPicked] = useState<boolean>(false);
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(() => {
-    const initialStudents = storageService.getStudents();
-    const initialCards = storageService.getCards();
-    const withCards = initialStudents.find((s) =>
-      initialCards.some((c) => c.studentId === s.studentId)
-    );
-    return withCards?.studentId || initialStudents[0]?.studentId || '';
-  });
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
 
   // Document date (วันที่สำหรับพิมพ์เอกสาร)
   const [reportDate] = useState<string>(() => getTodayDateString());
@@ -177,26 +171,25 @@ export const GuardianCardRegistryView: React.FC<GuardianCardRegistryViewProps> =
     });
   }, [students, searchQuery, currentAcademicYear]);
 
-  // Auto-select valid student if current selection disappears or exact student ID matches
+  // Only select a student after the user enters a search query (keep hidden when search is blank)
   useEffect(() => {
-    if (students.length === 0) {
+    const trimmed = searchQuery.trim();
+    if (!trimmed || students.length === 0 || filteredStudents.length === 0) {
       if (selectedStudentId !== '') setSelectedStudentId('');
       return;
     }
 
-    const trimmed = searchQuery.trim();
     if (/^\d{5}$/.test(trimmed)) {
-      const exact = students.find((s) => s.studentId === trimmed);
+      const exact = filteredStudents.find((s) => s.studentId === trimmed);
       if (exact && exact.studentId !== selectedStudentId) {
         setSelectedStudentId(exact.studentId);
         return;
       }
     }
 
-    const stillExists = students.some((s) => s.studentId === selectedStudentId);
-    if (!stillExists) {
-      const firstMatch = filteredStudents[0] || students[0];
-      if (firstMatch) setSelectedStudentId(firstMatch.studentId);
+    const stillMatched = filteredStudents.some((s) => s.studentId === selectedStudentId);
+    if (!stillMatched) {
+      setSelectedStudentId(filteredStudents[0].studentId);
     }
   }, [students, filteredStudents, selectedStudentId, searchQuery]);
 
@@ -478,7 +471,7 @@ export const GuardianCardRegistryView: React.FC<GuardianCardRegistryViewProps> =
             <button
               type="button"
               onClick={handleOpenPrintPreview}
-              disabled={!selectedStudent}
+              disabled={!searchQuery.trim() || !selectedStudent}
               className="px-4 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.99] rounded-xl shadow-xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
             >
               <Printer className="w-4 h-4" />
@@ -616,7 +609,7 @@ export const GuardianCardRegistryView: React.FC<GuardianCardRegistryViewProps> =
         </div>
 
         {/* 2. First Info Box: Student Information */}
-        {selectedStudent && studentAcademicInfo && (
+        {searchQuery.trim() !== '' && selectedStudent && studentAcademicInfo && (
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="px-5 py-3.5 bg-gradient-to-r from-blue-50 to-indigo-50/60 border-b border-blue-100 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -695,7 +688,7 @@ export const GuardianCardRegistryView: React.FC<GuardianCardRegistryViewProps> =
         )}
 
         {/* 3 & 5. Second Info Box: Guardian Pickup Cards Sorted Strictly by Relation */}
-        {selectedStudent && (
+        {searchQuery.trim() !== '' && selectedStudent && (
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -873,7 +866,7 @@ export const GuardianCardRegistryView: React.FC<GuardianCardRegistryViewProps> =
                                     <Phone className="w-3 h-3" />
                                     โทรศัพท์:
                                   </span>
-                                  <span className="font-mono text-slate-700">{guardian.phone}</span>
+                                  <span className="font-mono text-slate-700">{formatThaiPhoneDisplay(guardian.phone)}</span>
                                 </div>
                               )}
                             </div>

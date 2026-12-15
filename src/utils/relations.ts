@@ -13,6 +13,8 @@ export const GUARDIAN_RELATION_ORDER = [
   'ป้า',
   'น้า',
   'อา',
+  'พี่',
+  'ญาติ',
   'ผู้ปกครอง',
   'ผู้ปกครองเพื่อน',
   'คนขับรถ',
@@ -36,9 +38,11 @@ const RELATION_RANK_MAP: Record<string, number> = {
   น้า: 10,
   อา: 11,
   'ลุง / ป้า / น้า / อา': 11.5,
-  ผู้ปกครอง: 12,
-  ผู้ปกครองเพื่อน: 13,
-  คนขับรถ: 14,
+  พี่: 12,
+  ญาติ: 13,
+  ผู้ปกครอง: 14,
+  ผู้ปกครองเพื่อน: 15,
+  คนขับรถ: 16,
 };
 
 export function getGuardianRelationRank(relation: string): number {

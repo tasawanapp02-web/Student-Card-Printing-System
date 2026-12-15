@@ -8,6 +8,7 @@ import {
   formatStudentGradeRoom,
   deriveStudentSchool,
 } from '../utils/thaiDate';
+import { formatThaiPhoneDisplay } from '../utils/phone';
 import {
   Users,
   UserPlus,
@@ -1926,7 +1927,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                       {guardian?.phone && (
                                         <span className="inline-flex items-center gap-1 text-slate-500">
                                           <Phone className="w-3 h-3" />
-                                          {guardian.phone}
+                                          {formatThaiPhoneDisplay(guardian.phone)}
                                         </span>
                                       )}
                                     </div>

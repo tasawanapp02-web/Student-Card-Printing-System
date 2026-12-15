@@ -208,10 +208,17 @@ export const PvcBackPrintView: React.FC<PvcBackPrintViewProps> = ({
         bgImageStoragePath: uploaded.storagePath,
         bgImageAssetId: uploaded.assetId,
       });
-      onNotify(
-        `บีบอัดและอัปโหลดภาพพื้นหลังหลังบัตรสำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
-        'success'
-      );
+      if (uploaded.isDuplicate) {
+        onNotify(
+          `ไฟล์ภาพพื้นหลังหลังบัตรนี้มีอยู่ในระบบแล้ว ("${uploaded.existingFileName}") ระบบได้นำรูปที่มีอยู่ในระบบมาใช้งานแล้ว`,
+          'info'
+        );
+      } else {
+        onNotify(
+          `บีบอัดและอัปโหลดภาพพื้นหลังหลังบัตรสำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
+          'success'
+        );
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดไฟล์ภาพได้ กรุณาลองใหม่อีกครั้ง',

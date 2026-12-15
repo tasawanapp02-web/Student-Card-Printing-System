@@ -285,10 +285,17 @@ export const CardDesigner: React.FC<CardDesignerProps> = ({
     try {
       const uploaded = await storageService.uploadSamplePhoto(file);
       setSampleGuardianPhoto(uploaded.url);
-      onNotify(
-        `บีบอัดและอัปโหลดรูปตัวอย่างสำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
-        'success'
-      );
+      if (uploaded.isDuplicate) {
+        onNotify(
+          `ไฟล์รูปภาพนี้มีอยู่ในระบบแล้ว ("${uploaded.existingFileName}") ระบบได้นำรูปที่มีอยู่ในระบบมาใช้งานแล้ว`,
+          'info'
+        );
+      } else {
+        onNotify(
+          `บีบอัดและอัปโหลดรูปตัวอย่างสำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
+          'success'
+        );
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดไฟล์ภาพได้ กรุณาลองใหม่อีกครั้ง',
@@ -338,10 +345,17 @@ export const CardDesigner: React.FC<CardDesignerProps> = ({
       });
       setImageAssets(storageService.getImageAssets());
       const label = elementKey === 'qrCode' ? 'QR Code ตรวจสอบสิทธิ์' : 'ตราสัญลักษณ์ / ตราโรงเรียน';
-      onNotify(
-        `บีบอัดและบันทึกรูปภาพ ${label} ลง Firestore สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)}) กรุณากดบันทึกเพื่ออัปเดตแม่แบบ`,
-        'success'
-      );
+      if (uploaded.isDuplicate) {
+        onNotify(
+          `ไฟล์รูปภาพสำหรับ ${label} มีอยู่ในระบบแล้ว ("${uploaded.existingFileName}") ระบบได้นำรูปที่มีอยู่ในระบบมาใช้งานแล้ว กรุณากดบันทึกเพื่ออัปเดตแม่แบบ`,
+          'info'
+        );
+      } else {
+        onNotify(
+          `บีบอัดและบันทึกรูปภาพ ${label} ลง Firestore สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)}) กรุณากดบันทึกเพื่ออัปเดตแม่แบบ`,
+          'success'
+        );
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดไฟล์ภาพได้ กรุณาลองใหม่อีกครั้ง',
@@ -430,10 +444,17 @@ export const CardDesigner: React.FC<CardDesignerProps> = ({
         bgType: 'custom',
       }));
       setHasChanges(true);
-      onNotify(
-        `บีบอัดและบันทึกรูปพื้นหลังหน้าบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)}) กรุณากดบันทึกเพื่ออัปเดตแม่แบบ`,
-        'success'
-      );
+      if (uploaded.isDuplicate) {
+        onNotify(
+          `ไฟล์รูปพื้นหลังหน้าบัตรนี้มีอยู่ในระบบแล้ว ("${uploaded.existingFileName}") ระบบได้นำรูปที่มีอยู่ในระบบมาใช้งานแล้ว กรุณากดบันทึกเพื่ออัปเดตแม่แบบ`,
+          'info'
+        );
+      } else {
+        onNotify(
+          `บีบอัดและบันทึกรูปพื้นหลังหน้าบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)}) กรุณากดบันทึกเพื่ออัปเดตแม่แบบ`,
+          'success'
+        );
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดไฟล์ภาพได้ กรุณาลองใหม่อีกครั้ง',
@@ -549,10 +570,17 @@ export const CardDesigner: React.FC<CardDesignerProps> = ({
         bgImageStoragePath: uploaded.storagePath,
         bgImageAssetId: uploaded.assetId,
       });
-      onNotify(
-        `บีบอัดและบันทึกรูปพื้นหลังหลังบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
-        'success'
-      );
+      if (uploaded.isDuplicate) {
+        onNotify(
+          `ไฟล์รูปพื้นหลังหลังบัตรนี้มีอยู่ในระบบแล้ว ("${uploaded.existingFileName}") ระบบได้นำรูปที่มีอยู่ในระบบมาใช้งานแล้ว`,
+          'info'
+        );
+      } else {
+        onNotify(
+          `บีบอัดและบันทึกรูปพื้นหลังหลังบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
+          'success'
+        );
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดไฟล์ภาพได้ กรุณาลองใหม่อีกครั้ง',

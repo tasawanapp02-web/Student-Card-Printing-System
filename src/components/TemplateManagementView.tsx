@@ -170,10 +170,17 @@ export const TemplateManagementView: React.FC<TemplateManagementViewProps> = ({
             }
           : prev
       );
-      onNotify(
-        `บีบอัดและบันทึกภาพพื้นหลังหน้าบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
-        'success'
-      );
+      if (uploaded.isDuplicate) {
+        onNotify(
+          `ไฟล์ภาพพื้นหลังหน้าบัตรนี้มีอยู่ในระบบแล้ว ("${uploaded.existingFileName}") ระบบได้นำรูปที่มีอยู่ในระบบมาใช้งานแล้ว`,
+          'info'
+        );
+      } else {
+        onNotify(
+          `บีบอัดและบันทึกภาพพื้นหลังหน้าบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
+          'success'
+        );
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดไฟล์ภาพได้ กรุณาลองใหม่อีกครั้ง',
@@ -241,10 +248,17 @@ export const TemplateManagementView: React.FC<TemplateManagementViewProps> = ({
             }
           : prev
       );
-      onNotify(
-        `บีบอัดและบันทึกภาพพื้นหลังหลังบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
-        'success'
-      );
+      if (uploaded.isDuplicate) {
+        onNotify(
+          `ไฟล์ภาพพื้นหลังหลังบัตรนี้มีอยู่ในระบบแล้ว ("${uploaded.existingFileName}") ระบบได้นำรูปที่มีอยู่ในระบบมาใช้งานแล้ว`,
+          'info'
+        );
+      } else {
+        onNotify(
+          `บีบอัดและบันทึกภาพพื้นหลังหลังบัตรลง Firebase สำเร็จ (${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)})`,
+          'success'
+        );
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดไฟล์ภาพได้ กรุณาลองใหม่อีกครั้ง',
