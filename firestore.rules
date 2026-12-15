@@ -357,6 +357,51 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPhotoMargins(m) {
+      return m is map
+        && m.keys().hasAll(['top', 'right', 'bottom', 'left'])
+        && m.keys().hasOnly(['top', 'right', 'bottom', 'left'])
+        && m.top is number && m.top >= 0 && m.top <= 80
+        && m.right is number && m.right >= 0 && m.right <= 80
+        && m.bottom is number && m.bottom >= 0 && m.bottom <= 80
+        && m.left is number && m.left >= 0 && m.left <= 80;
+    }
+
+    function isValidPhotoPrintPreset(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'sizePreset', 'photoWidthCm', 'photoHeightCm',
+          'lockAspectRatio', 'layout', 'paperOrientation', 'horizontalAlign', 'verticalAlign',
+          'gapMm', 'marginsMm', 'showCutLines', 'stripExtension', 'showGuardianName',
+          'fitMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'isDefault', 'sizePreset', 'photoWidthCm', 'photoHeightCm',
+          'lockAspectRatio', 'layout', 'paperOrientation', 'horizontalAlign', 'verticalAlign',
+          'gapMm', 'marginsMm', 'showCutLines', 'stripExtension', 'showGuardianName',
+          'fitMode', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == docId
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && (!('isDefault' in data) || data.isDefault is bool)
+        && data.sizePreset in ['1in', '1.5in', '2in', 'custom']
+        && data.photoWidthCm is number && data.photoWidthCm >= 1 && data.photoWidthCm <= 20
+        && data.photoHeightCm is number && data.photoHeightCm >= 1 && data.photoHeightCm <= 26
+        && data.lockAspectRatio is bool
+        && data.layout in ['vertical', 'horizontal']
+        && data.paperOrientation in ['portrait', 'landscape']
+        && data.horizontalAlign in ['left', 'center', 'right']
+        && data.verticalAlign in ['top', 'center', 'bottom']
+        && data.gapMm is number && data.gapMm >= 0.5 && data.gapMm <= 30
+        && isValidPhotoMargins(data.marginsMm)
+        && data.showCutLines is bool
+        && data.stripExtension is bool
+        && data.showGuardianName is bool
+        && data.fitMode in ['cover', 'contain']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- COLLECTION RULES ---
 
     // Admins Collection (Trusted Role Lookup)
@@ -621,6 +666,35 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'isDefault', 'updatedAt'])
         );
       allow delete: if isValidId(headerId) && isAuthorizedAuth() && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Saved Guardian Photo Print Presets (Size, Row Format, Margins, Alignment, Formatting)
+    match /photo_print_presets/{presetId} {
+      allow get: if isValidId(presetId) && isAuthorizedAuth() && (isAdmin() || (resource != null && existing().ownerId == request.auth.uid));
+      allow list: if isAuthorizedAuth() && (isBootstrappedAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(presetId) && isAuthorizedAuth()
+        && isValidPhotoPrintPreset(incoming(), presetId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(presetId) && isAuthorizedAuth()
+        && isValidPhotoPrintPreset(incoming(), presetId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().ownerId == request.auth.uid)
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isDefault', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'isDefault', 'sizePreset', 'photoWidthCm', 'photoHeightCm',
+            'lockAspectRatio', 'layout', 'paperOrientation', 'horizontalAlign', 'verticalAlign',
+            'gapMm', 'marginsMm', 'showCutLines', 'stripExtension', 'showGuardianName',
+            'fitMode', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(presetId) && isAuthorizedAuth() && (isAdmin() || existing().ownerId == request.auth.uid);
     }
   }
 }

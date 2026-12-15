@@ -18,6 +18,8 @@ import {
   FirestoreUsageSummary,
   FirestoreUsageBreakdownItem,
   PrintHeaderPreset,
+  PhotoPrintPreset,
+  PhotoPrintSettingsSnapshot,
 } from '../types';
 import { deriveStudentSchool, migrateLegacyStudentClassroom } from './thaiDate';
 import {
@@ -101,6 +103,8 @@ const STORAGE_KEYS = {
   REMEMBERED_USERNAME: 'spc_remembered_username_v1',
   CLEAN_PURGE_FLAG: 'spc_purge_mock_and_users_v2',
   PRINT_HEADERS: 'spc_print_headers_v1',
+  PHOTO_PRINT_PRESETS: 'spc_photo_print_presets_v1',
+  LAST_PHOTO_PRINT_SETTINGS: 'spc_last_photo_print_settings_v1',
 };
 
 const IDB_NAME = 'spc_app_db_v1';
@@ -241,11 +245,13 @@ class StorageService {
   private knownOperatorIds = new Set<string>();
   private knownImageAssetIds = new Set<string>();
   private knownPrintHeaderIds = new Set<string>();
+  private knownPhotoPrintPresetIds = new Set<string>();
 
-  // Direct Firestore-backed operator accounts, image library, & print header state
+  // Direct Firestore-backed operator accounts, image library, & print presets state
   private cloudOperatorAccounts: OperatorAccount[] = [];
   private cloudImageAssets: ImageAsset[] = [];
   private cloudPrintHeaders: PrintHeaderPreset[] = [];
+  private cloudPhotoPrintPresets: PhotoPrintPreset[] = [];
   private currentOperatorProfile: OperatorAccount | null = null;
   private adminSeedPromise: Promise<void> | null = null;
   private storageAvailability: 'unknown' | 'available' | 'unavailable' = 'unknown';
@@ -583,9 +589,11 @@ class StorageService {
     this.knownOperatorIds.clear();
     this.knownImageAssetIds.clear();
     this.knownPrintHeaderIds.clear();
+    this.knownPhotoPrintPresetIds.clear();
     this.cloudOperatorAccounts = [];
     this.cloudImageAssets = [];
     this.cloudPrintHeaders = [];
+    this.cloudPhotoPrintPresets = [];
     this.currentOperatorProfile = null;
     this.adminSeedPromise = null;
     this.removeItem(STORAGE_KEYS.OPERATOR_ACCOUNTS);
@@ -600,6 +608,8 @@ class StorageService {
       this.removeItem(STORAGE_KEYS.BACK_DESIGNS);
       this.removeItem(STORAGE_KEYS.IMAGE_ASSETS);
       this.removeItem(STORAGE_KEYS.PRINT_HEADERS);
+      this.removeItem(STORAGE_KEYS.PHOTO_PRINT_PRESETS);
+      this.removeItem(STORAGE_KEYS.LAST_PHOTO_PRINT_SETTINGS);
       this.removeItem(STORAGE_KEYS.TRAY_CONFIG);
       this.removeItem(STORAGE_KEYS.ACADEMIC_YEAR);
       this.removeItem(STORAGE_KEYS.DESIGNER_SAMPLE_PHOTO);
@@ -644,6 +654,7 @@ class StorageService {
       selfOperator: false,
       imageAssets: false,
       printHeaders: false,
+      photoPrintPresets: false,
     };
 
     let resolveInitial!: () => void;
@@ -672,7 +683,8 @@ class StorageService {
         waitFlags.operators &&
         waitFlags.selfOperator &&
         waitFlags.imageAssets &&
-        waitFlags.printHeaders
+        waitFlags.printHeaders &&
+        waitFlags.photoPrintPresets
       ) {
         if (!this.isCloudSynced) {
           if (this.currentOperatorProfile?.isActive === false) {
@@ -1065,6 +1077,43 @@ class StorageService {
       )
     );
 
+    // 12. Saved Photo Print Presets listener
+    this.unsubscribers.push(
+      onSnapshot(
+        buildQuery('photo_print_presets'),
+        (snap) => {
+          this.knownPhotoPrintPresetIds.clear();
+          const list: PhotoPrintPreset[] = [];
+          snap.forEach((docSnap) => {
+            this.knownPhotoPrintPresetIds.add(docSnap.id);
+            const raw = docSnap.data() as Record<string, unknown>;
+            list.push(
+              this.normalizePhotoPrintPreset({
+                ...(raw as unknown as PhotoPrintPreset),
+                id: docSnap.id,
+                createdAt: tsToIso(raw.createdAt),
+                updatedAt: tsToIso(raw.updatedAt),
+              })
+            );
+          });
+          list.sort((a, b) => {
+            if (Boolean(a.isDefault) !== Boolean(b.isDefault)) {
+              return a.isDefault ? -1 : 1;
+            }
+            return b.updatedAt.localeCompare(a.updatedAt);
+          });
+          this.cloudPhotoPrintPresets = list;
+          this.setItem(STORAGE_KEYS.PHOTO_PRINT_PRESETS, JSON.stringify(list));
+          waitFlags.photoPrintPresets = true;
+          maybeFinishInitial();
+          if (this.isCloudSynced) this.notifyListeners();
+        },
+        (error) => {
+          handleSyncError(error, OperationType.LIST, 'photo_print_presets');
+        }
+      )
+    );
+
     return this.initialSyncPromise;
   }
 
@@ -1228,6 +1277,15 @@ class StorageService {
       for (const preset of localHeaders) {
         if (preset.title && preset.title.trim()) {
           await this.persistPrintHeaderDoc(preset, uid);
+        }
+      }
+    }
+
+    if (this.knownPhotoPrintPresetIds.size === 0) {
+      const localPhotoPresets = this.getPhotoPrintPresets();
+      for (const preset of localPhotoPresets) {
+        if (preset.name && preset.name.trim()) {
+          await this.persistPhotoPrintPresetDoc(preset, uid);
         }
       }
     }
@@ -1672,6 +1730,109 @@ class StorageService {
     }
   }
 
+  private normalizePhotoPrintPreset(raw: Partial<PhotoPrintPreset>): PhotoPrintPreset {
+    const sizePreset =
+      raw.sizePreset === '1in' ||
+      raw.sizePreset === '1.5in' ||
+      raw.sizePreset === '2in' ||
+      raw.sizePreset === 'custom'
+        ? raw.sizePreset
+        : '1.5in';
+    const rawMargins = (raw.marginsMm || {}) as Partial<PhotoPrintPreset['marginsMm']>;
+    return {
+      id: sanitizeId(raw.id || `php_${Date.now()}`, 'php'),
+      ownerId: typeof raw.ownerId === 'string' ? raw.ownerId : undefined,
+      name: truncateStr((raw.name || 'ชุดตั้งค่าการพิมพ์').trim(), 150) || 'ชุดตั้งค่าการพิมพ์',
+      isDefault: Boolean(raw.isDefault),
+      sizePreset,
+      photoWidthCm: Number(clampNum(raw.photoWidthCm, 1, 20, 3.0).toFixed(2)),
+      photoHeightCm: Number(clampNum(raw.photoHeightCm, 1, 26, 4.0).toFixed(2)),
+      lockAspectRatio: raw.lockAspectRatio !== false,
+      layout: raw.layout === 'vertical' ? 'vertical' : 'horizontal',
+      paperOrientation: raw.paperOrientation === 'portrait' ? 'portrait' : 'landscape',
+      horizontalAlign:
+        raw.horizontalAlign === 'left' || raw.horizontalAlign === 'right'
+          ? raw.horizontalAlign
+          : 'center',
+      verticalAlign:
+        raw.verticalAlign === 'center' || raw.verticalAlign === 'bottom'
+          ? raw.verticalAlign
+          : 'top',
+      gapMm: Number(clampNum(raw.gapMm, 0.5, 30, 4).toFixed(2)),
+      marginsMm: {
+        top: Number(clampNum(rawMargins.top, 0, 80, 5).toFixed(2)),
+        right: Number(clampNum(rawMargins.right, 0, 80, 5).toFixed(2)),
+        bottom: Number(clampNum(rawMargins.bottom, 0, 80, 5).toFixed(2)),
+        left: Number(clampNum(rawMargins.left, 0, 80, 5).toFixed(2)),
+      },
+      showCutLines: raw.showCutLines !== false,
+      stripExtension: Boolean(raw.stripExtension),
+      showGuardianName: raw.showGuardianName !== false,
+      fitMode: raw.fitMode === 'contain' ? 'contain' : 'cover',
+      createdAt: raw.createdAt || new Date().toISOString(),
+      updatedAt: raw.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  private async persistPhotoPrintPresetDoc(preset: PhotoPrintPreset, uid: string): Promise<void> {
+    const normalized = this.normalizePhotoPrintPreset(preset);
+    const docId = sanitizeId(normalized.id, 'php');
+    const docRef = doc(db, 'photo_print_presets', docId);
+    const path = `photo_print_presets/${docId}`;
+
+    const cleanName = truncateStr(normalized.name.trim(), 150);
+    if (!cleanName) {
+      throw new Error('กรุณาระบุชื่อชุดการตั้งค่าการพิมพ์');
+    }
+
+    const basePayload: Record<string, unknown> = {
+      name: cleanName,
+      isDefault: Boolean(normalized.isDefault),
+      sizePreset: normalized.sizePreset,
+      photoWidthCm: normalized.photoWidthCm,
+      photoHeightCm: normalized.photoHeightCm,
+      lockAspectRatio: normalized.lockAspectRatio,
+      layout: normalized.layout,
+      paperOrientation: normalized.paperOrientation,
+      horizontalAlign: normalized.horizontalAlign,
+      verticalAlign: normalized.verticalAlign,
+      gapMm: normalized.gapMm,
+      marginsMm: normalized.marginsMm,
+      showCutLines: normalized.showCutLines,
+      stripExtension: normalized.stripExtension,
+      showGuardianName: normalized.showGuardianName,
+      fitMode: normalized.fitMode,
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      if (this.knownPhotoPrintPresetIds.has(docId)) {
+        await updateDoc(docRef, basePayload);
+      } else {
+        await setDoc(docRef, {
+          ...basePayload,
+          id: docId,
+          ownerId: uid,
+          createdAt: serverTimestamp(),
+        });
+        this.knownPhotoPrintPresetIds.add(docId);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  private async deletePhotoPrintPresetDoc(presetId: string): Promise<void> {
+    const docId = sanitizeId(presetId, 'php');
+    const path = `photo_print_presets/${docId}`;
+    try {
+      await deleteDoc(doc(db, 'photo_print_presets', docId));
+      this.knownPhotoPrintPresetIds.delete(docId);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  }
+
   private async persistOperatorAccountDoc(account: OperatorAccount, uid: string): Promise<void> {
     const docId = sanitizeId(account.id || account.uid, 'op');
     const docRef = doc(db, 'operator_accounts', docId);
@@ -1977,6 +2138,7 @@ class StorageService {
     const backDesigns = this.getBackDesigns();
     const printHistory = this.getPrintHistory();
     const printHeaders = this.getPrintHeaders();
+    const photoPrintPresets = this.getPhotoPrintPresets();
     const operators = this.getOperatorAccounts();
 
     const studentsBytes = measureDocs(students);
@@ -1986,6 +2148,7 @@ class StorageService {
     const backDesignsBytes = measureDocs(backDesigns);
     const printHistoryBytes = measureDocs(printHistory);
     const printHeadersBytes = measureDocs(printHeaders);
+    const photoPrintPresetsBytes = measureDocs(photoPrintPresets);
     const operatorsBytes = measureDocs(operators);
 
     const settingsPayload = {
@@ -2031,8 +2194,8 @@ class StorageService {
       {
         key: 'history_and_settings',
         label: 'ประวัติพิมพ์ หัวกระดาษ และตั้งค่าระบบ',
-        count: printHistory.length + printHeaders.length + operators.length + 1,
-        bytes: printHistoryBytes + printHeadersBytes + operatorsBytes + settingsBytes,
+        count: printHistory.length + printHeaders.length + photoPrintPresets.length + operators.length + 1,
+        bytes: printHistoryBytes + printHeadersBytes + photoPrintPresetsBytes + operatorsBytes + settingsBytes,
       },
     ];
 
@@ -2049,6 +2212,7 @@ class StorageService {
       backDesigns.length +
       printHistory.length +
       printHeaders.length +
+      photoPrintPresets.length +
       operators.length +
       1;
 
@@ -3136,6 +3300,183 @@ class StorageService {
     this.notifyListeners();
   }
 
+  // --- GUARDIAN PHOTO PRINT PRESETS & LAST-USED SETTINGS ---
+  public getLastPhotoPrintSettings(): (PhotoPrintSettingsSnapshot & { selectedPresetId?: string }) | null {
+    const saved = this.getItem(STORAGE_KEYS.LAST_PHOTO_PRINT_SETTINGS);
+    if (!saved) return null;
+    try {
+      const parsed = JSON.parse(saved) as Partial<PhotoPrintSettingsSnapshot> & {
+        selectedPresetId?: string;
+      };
+      const normalized = this.normalizePhotoPrintPreset(parsed);
+      return {
+        sizePreset: normalized.sizePreset,
+        photoWidthCm: normalized.photoWidthCm,
+        photoHeightCm: normalized.photoHeightCm,
+        lockAspectRatio: normalized.lockAspectRatio,
+        layout: normalized.layout,
+        paperOrientation: normalized.paperOrientation,
+        horizontalAlign: normalized.horizontalAlign,
+        verticalAlign: normalized.verticalAlign,
+        gapMm: normalized.gapMm,
+        marginsMm: normalized.marginsMm,
+        showCutLines: normalized.showCutLines,
+        stripExtension: normalized.stripExtension,
+        showGuardianName: normalized.showGuardianName,
+        fitMode: normalized.fitMode,
+        selectedPresetId: typeof parsed.selectedPresetId === 'string' ? parsed.selectedPresetId : undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public saveLastPhotoPrintSettings(
+    settings: PhotoPrintSettingsSnapshot & { selectedPresetId?: string }
+  ): void {
+    const normalized = this.normalizePhotoPrintPreset(settings);
+    const payload: PhotoPrintSettingsSnapshot & { selectedPresetId?: string } = {
+      sizePreset: normalized.sizePreset,
+      photoWidthCm: normalized.photoWidthCm,
+      photoHeightCm: normalized.photoHeightCm,
+      lockAspectRatio: normalized.lockAspectRatio,
+      layout: normalized.layout,
+      paperOrientation: normalized.paperOrientation,
+      horizontalAlign: normalized.horizontalAlign,
+      verticalAlign: normalized.verticalAlign,
+      gapMm: normalized.gapMm,
+      marginsMm: normalized.marginsMm,
+      showCutLines: normalized.showCutLines,
+      stripExtension: normalized.stripExtension,
+      showGuardianName: normalized.showGuardianName,
+      fitMode: normalized.fitMode,
+      selectedPresetId: settings.selectedPresetId || '',
+    };
+    this.setItem(STORAGE_KEYS.LAST_PHOTO_PRINT_SETTINGS, JSON.stringify(payload));
+  }
+
+  public getPhotoPrintPresets(): PhotoPrintPreset[] {
+    if (this.cloudPhotoPrintPresets.length > 0) {
+      return [...this.cloudPhotoPrintPresets];
+    }
+    const saved = this.getItem(STORAGE_KEYS.PHOTO_PRINT_PRESETS);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .map((p) => this.normalizePhotoPrintPreset(p as Partial<PhotoPrintPreset>))
+            .sort((a, b) => {
+              if (Boolean(a.isDefault) !== Boolean(b.isDefault)) {
+                return a.isDefault ? -1 : 1;
+              }
+              return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+            });
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    return [];
+  }
+
+  public async savePhotoPrintPreset(
+    input: PhotoPrintSettingsSnapshot & {
+      id?: string;
+      name: string;
+      isDefault?: boolean;
+    }
+  ): Promise<PhotoPrintPreset> {
+    const cleanName = truncateStr((input.name || '').trim(), 150);
+    if (!cleanName) {
+      throw new Error('กรุณากรอกชื่อชุดการตั้งค่าการพิมพ์ก่อนบันทึก');
+    }
+    const now = new Date().toISOString();
+    const list = this.getPhotoPrintPresets();
+    const targetId = input.id
+      ? sanitizeId(input.id, 'php')
+      : `php_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const existing = list.find((p) => p.id === targetId);
+    const nextIsDefault =
+      input.isDefault !== undefined ? Boolean(input.isDefault) : Boolean(existing?.isDefault);
+
+    const record = this.normalizePhotoPrintPreset({
+      ...input,
+      id: targetId,
+      ownerId: existing?.ownerId || this.getCurrentUid() || undefined,
+      name: cleanName,
+      isDefault: nextIsDefault,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    });
+
+    const updatedList = existing
+      ? list.map((p) => {
+          if (p.id === targetId) return record;
+          if (nextIsDefault && p.isDefault) return { ...p, isDefault: false, updatedAt: now };
+          return p;
+        })
+      : [
+          ...(nextIsDefault
+            ? list.map((p) => (p.isDefault ? { ...p, isDefault: false, updatedAt: now } : p))
+            : list),
+          record,
+        ];
+
+    updatedList.sort((a, b) => {
+      if (Boolean(a.isDefault) !== Boolean(b.isDefault)) {
+        return a.isDefault ? -1 : 1;
+      }
+      return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    });
+
+    this.cloudPhotoPrintPresets = updatedList;
+    this.setItem(STORAGE_KEYS.PHOTO_PRINT_PRESETS, JSON.stringify(updatedList));
+
+    const uid = this.getCurrentUid();
+    if (uid) {
+      if (nextIsDefault) {
+        for (const item of list) {
+          if (item.id !== targetId && item.isDefault) {
+            await this.persistPhotoPrintPresetDoc(
+              { ...item, isDefault: false, updatedAt: now },
+              uid
+            );
+          }
+        }
+      }
+      await this.persistPhotoPrintPresetDoc(record, uid);
+    }
+
+    this.notifyListeners();
+    return record;
+  }
+
+  public async setDefaultPhotoPrintPreset(presetId: string): Promise<void> {
+    const docId = sanitizeId(presetId, 'php');
+    const list = this.getPhotoPrintPresets();
+    const target = list.find((p) => p.id === docId);
+    if (!target) return;
+    await this.savePhotoPrintPreset({
+      ...target,
+      id: target.id,
+      isDefault: true,
+    });
+  }
+
+  public async deletePhotoPrintPreset(presetId: string): Promise<void> {
+    const docId = sanitizeId(presetId, 'php');
+    const remaining = this.getPhotoPrintPresets().filter((p) => p.id !== docId);
+    this.cloudPhotoPrintPresets = remaining;
+    this.setItem(STORAGE_KEYS.PHOTO_PRINT_PRESETS, JSON.stringify(remaining));
+
+    const uid = this.getCurrentUid();
+    if (uid) {
+      await this.deletePhotoPrintPresetDoc(docId);
+    }
+    this.notifyListeners();
+  }
+
   // --- USERS & FIREBASE AUTHENTICATION ---
   public getUsers(): UserAccount[] {
     return [];
@@ -4115,6 +4456,11 @@ class StorageService {
         await this.persistPrintHeaderDoc(hdr, uid);
       }
     }
+    for (const preset of this.getPhotoPrintPresets()) {
+      if (preset.name && preset.name.trim()) {
+        await this.persistPhotoPrintPresetDoc(preset, uid);
+      }
+    }
     for (const asset of this.getImageAssets()) {
       if (!this.knownImageAssetIds.has(asset.id)) {
         await this.persistImageAssetDoc(asset, uid);
@@ -4165,10 +4511,14 @@ class StorageService {
     this.removeItem(STORAGE_KEYS.PRINT_PREVIEW_PAYLOAD);
     this.removeItem(STORAGE_KEYS.IMAGE_ASSETS);
     this.removeItem(STORAGE_KEYS.PRINT_HEADERS);
+    this.removeItem(STORAGE_KEYS.PHOTO_PRINT_PRESETS);
+    this.removeItem(STORAGE_KEYS.LAST_PHOTO_PRINT_SETTINGS);
     this.cloudImageAssets = [];
     this.cloudPrintHeaders = [];
+    this.cloudPhotoPrintPresets = [];
     this.knownImageAssetIds.clear();
     this.knownPrintHeaderIds.clear();
+    this.knownPhotoPrintPresetIds.clear();
 
     const activeUid = this.getCurrentUid();
     const isAdminUser = this.isUserBootstrappedAdmin(this.activeUser || auth.currentUser);
@@ -4201,7 +4551,7 @@ class StorageService {
     if (uid) {
       // Ensure any extra Firestore docs not in cache are also removed cleanly
       try {
-        const colsToClear = ['cards', 'guardians', 'students', 'print_history', 'image_assets', 'print_headers'];
+        const colsToClear = ['cards', 'guardians', 'students', 'print_history', 'image_assets', 'print_headers', 'photo_print_presets'];
         for (const colName of colsToClear) {
           const q = isAdminUser
             ? collection(db, colName)

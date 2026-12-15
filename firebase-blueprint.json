@@ -709,6 +709,127 @@
         }
       },
       "required": ["id", "ownerId", "title", "createdAt", "updatedAt"]
+    },
+    "PhotoPrintPreset": {
+      "title": "PhotoPrintPreset",
+      "description": "Saved guardian photo print configuration presets (photo size, row layout, paper orientation, alignment, gap, margins, and formatting options).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Photo print preset document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Preset display name.",
+          "maxLength": 150
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Whether this preset is loaded by default when opening the photo print page."
+        },
+        "sizePreset": {
+          "type": "string",
+          "description": "Photo size preset key.",
+          "enum": ["1in", "1.5in", "2in", "custom"]
+        },
+        "photoWidthCm": {
+          "type": "number",
+          "description": "Photo width in centimeters (1..20)."
+        },
+        "photoHeightCm": {
+          "type": "number",
+          "description": "Photo height in centimeters (1..26)."
+        },
+        "lockAspectRatio": {
+          "type": "boolean",
+          "description": "Whether aspect ratio lock is active."
+        },
+        "layout": {
+          "type": "string",
+          "description": "Row arrangement direction.",
+          "enum": ["vertical", "horizontal"]
+        },
+        "paperOrientation": {
+          "type": "string",
+          "description": "A4 paper orientation.",
+          "enum": ["portrait", "landscape"]
+        },
+        "horizontalAlign": {
+          "type": "string",
+          "description": "Horizontal alignment on the sheet.",
+          "enum": ["left", "center", "right"]
+        },
+        "verticalAlign": {
+          "type": "string",
+          "description": "Vertical alignment on the sheet.",
+          "enum": ["top", "center", "bottom"]
+        },
+        "gapMm": {
+          "type": "number",
+          "description": "Spacing between photos in millimeters (0.5..30)."
+        },
+        "marginsMm": {
+          "type": "object",
+          "description": "Page margins (top, right, bottom, left) in millimeters."
+        },
+        "showCutLines": {
+          "type": "boolean",
+          "description": "Whether to show dashed cut lines around photos."
+        },
+        "stripExtension": {
+          "type": "boolean",
+          "description": "Whether to hide file extension in photo labels."
+        },
+        "showGuardianName": {
+          "type": "boolean",
+          "description": "Whether to show linked guardian name under each photo."
+        },
+        "fitMode": {
+          "type": "string",
+          "description": "Image fit mode inside the frame.",
+          "enum": ["cover", "contain"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "sizePreset",
+        "photoWidthCm",
+        "photoHeightCm",
+        "lockAspectRatio",
+        "layout",
+        "paperOrientation",
+        "horizontalAlign",
+        "verticalAlign",
+        "gapMm",
+        "marginsMm",
+        "showCutLines",
+        "stripExtension",
+        "showGuardianName",
+        "fitMode",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -751,6 +872,10 @@
     "/print_headers/{headerId}": {
       "schema": { "$ref": "#/entities/PrintHeaderPreset" },
       "description": "Saved custom A4 report header presets for guardian pickup card registry printing."
+    },
+    "/photo_print_presets/{presetId}": {
+      "schema": { "$ref": "#/entities/PhotoPrintPreset" },
+      "description": "Saved guardian photo print settings presets (photo size, row format, margins, alignment, and formatting)."
     }
   }
 }

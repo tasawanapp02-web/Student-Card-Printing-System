@@ -299,6 +299,34 @@ export interface PrintHeaderPreset {
   updatedAt: string;
 }
 
+export type PhotoSizePreset = '1in' | '1.5in' | '2in' | 'custom';
+
+export interface PhotoPrintSettingsSnapshot {
+  sizePreset: PhotoSizePreset;
+  photoWidthCm: number;
+  photoHeightCm: number;
+  lockAspectRatio: boolean;
+  layout: PhotoPrintLayout;
+  paperOrientation: 'portrait' | 'landscape';
+  horizontalAlign: PhotoHorizontalAlign;
+  verticalAlign: PhotoVerticalAlign;
+  gapMm: number;
+  marginsMm: PhotoMarginsMm;
+  showCutLines: boolean;
+  stripExtension: boolean;
+  showGuardianName: boolean;
+  fitMode: 'cover' | 'contain';
+}
+
+export interface PhotoPrintPreset extends PhotoPrintSettingsSnapshot {
+  id: string;
+  ownerId?: string;
+  name: string;
+  isDefault?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RegistryPrintConfigPayload {
   studentId: string;
   paperOrientation: 'portrait' | 'landscape';

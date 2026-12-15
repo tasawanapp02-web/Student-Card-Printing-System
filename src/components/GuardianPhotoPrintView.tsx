@@ -6,6 +6,9 @@ import {
   PhotoHorizontalAlign,
   PhotoMarginsMm,
   PhotoPrintLayout,
+  PhotoPrintPreset,
+  PhotoPrintSettingsSnapshot,
+  PhotoSizePreset,
   PhotoVerticalAlign,
   PrintPreviewPayload,
 } from '../types';
@@ -51,9 +54,71 @@ import {
   Ruler,
   Lock,
   Unlock,
+  Bookmark,
+  Save,
+  Star,
+  RotateCcw,
 } from 'lucide-react';
 
-type PhotoSizePreset = '1in' | '1.5in' | '2in' | 'custom';
+const DEFAULT_PHOTO_PRINT_SETTINGS: PhotoPrintSettingsSnapshot = {
+  sizePreset: '1.5in',
+  photoWidthCm: 3.0,
+  photoHeightCm: 4.0,
+  lockAspectRatio: true,
+  layout: 'horizontal',
+  paperOrientation: 'landscape',
+  horizontalAlign: 'center',
+  verticalAlign: 'top',
+  gapMm: 4,
+  marginsMm: DEFAULT_PHOTO_MARGINS_MM,
+  showCutLines: true,
+  stripExtension: false,
+  showGuardianName: true,
+  fitMode: 'cover',
+};
+
+function round2(n: number): number {
+  return Number(n.toFixed(2));
+}
+
+function arePhotoPrintSettingsEqual(
+  a: PhotoPrintSettingsSnapshot,
+  b: PhotoPrintSettingsSnapshot
+): boolean {
+  return (
+    a.sizePreset === b.sizePreset &&
+    round2(a.photoWidthCm) === round2(b.photoWidthCm) &&
+    round2(a.photoHeightCm) === round2(b.photoHeightCm) &&
+    Boolean(a.lockAspectRatio) === Boolean(b.lockAspectRatio) &&
+    a.layout === b.layout &&
+    a.paperOrientation === b.paperOrientation &&
+    a.horizontalAlign === b.horizontalAlign &&
+    a.verticalAlign === b.verticalAlign &&
+    round2(a.gapMm) === round2(b.gapMm) &&
+    round2(a.marginsMm.top) === round2(b.marginsMm.top) &&
+    round2(a.marginsMm.right) === round2(b.marginsMm.right) &&
+    round2(a.marginsMm.bottom) === round2(b.marginsMm.bottom) &&
+    round2(a.marginsMm.left) === round2(b.marginsMm.left) &&
+    Boolean(a.showCutLines) === Boolean(b.showCutLines) &&
+    Boolean(a.stripExtension) === Boolean(b.stripExtension) &&
+    Boolean(a.showGuardianName) === Boolean(b.showGuardianName) &&
+    a.fitMode === b.fitMode
+  );
+}
+
+function buildSuggestedPresetName(snapshot: PhotoPrintSettingsSnapshot): string {
+  const sizeLabel =
+    snapshot.sizePreset === '1in'
+      ? '1 นิ้ว'
+      : snapshot.sizePreset === '1.5in'
+        ? '1.5 นิ้ว'
+        : snapshot.sizePreset === '2in'
+          ? '2 นิ้ว'
+          : 'กำหนดเอง';
+  const layoutLabel = snapshot.layout === 'vertical' ? 'เรียงแนวตั้ง' : 'เรียงแนวนอน';
+  const orientationLabel = snapshot.paperOrientation === 'portrait' ? 'A4 ตั้ง' : 'A4 นอน';
+  return `${sizeLabel} (${round2(snapshot.photoWidthCm)}×${round2(snapshot.photoHeightCm)} ซม.) • ${layoutLabel} • ${orientationLabel}`;
+}
 
 const PHOTO_SIZE_PRESETS: Array<{
   key: Exclude<PhotoSizePreset, 'custom'>;
@@ -101,24 +166,74 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [quantityById, setQuantityById] = useState<Record<string, number>>({});
 
+  const [savedPresets, setSavedPresets] = useState<PhotoPrintPreset[]>(() =>
+    storageService.getPhotoPrintPresets()
+  );
+  const initialConfig = useMemo(() => {
+    const lastUsed = storageService.getLastPhotoPrintSettings();
+    const initialPresets = storageService.getPhotoPrintPresets();
+    const defaultPreset =
+      initialPresets.find((p) => p.isDefault) || initialPresets[0] || null;
+    const settings: PhotoPrintSettingsSnapshot =
+      lastUsed || defaultPreset || DEFAULT_PHOTO_PRINT_SETTINGS;
+    const selectedId = lastUsed
+      ? lastUsed.selectedPresetId &&
+        initialPresets.some((p) => p.id === lastUsed.selectedPresetId)
+        ? lastUsed.selectedPresetId
+        : ''
+      : defaultPreset?.id || '';
+    const matchedPreset = selectedId
+      ? initialPresets.find((p) => p.id === selectedId) || null
+      : null;
+    return {
+      settings,
+      selectedId,
+      presetName: matchedPreset?.name || '',
+      hasLastUsed: Boolean(lastUsed),
+    };
+  }, []);
+
+  const hasAutoAppliedInitialDefaultRef = useRef<boolean>(
+    initialConfig.hasLastUsed || Boolean(initialConfig.selectedId)
+  );
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(initialConfig.selectedId);
+  const [presetNameInput, setPresetNameInput] = useState<string>(initialConfig.presetName);
+  const [isSavingPreset, setIsSavingPreset] = useState<boolean>(false);
+
   // Photo Print Size Settings (in cm)
-  const [sizePreset, setSizePreset] = useState<PhotoSizePreset>('1.5in');
-  const [photoWidthCm, setPhotoWidthCm] = useState<number>(3.0);
-  const [photoHeightCm, setPhotoHeightCm] = useState<number>(4.0);
-  const [lockAspectRatio, setLockAspectRatio] = useState<boolean>(true);
-  const [lockedRatio, setLockedRatio] = useState<number>(3.0 / 4.0);
+  const [sizePreset, setSizePreset] = useState<PhotoSizePreset>(initialConfig.settings.sizePreset);
+  const [photoWidthCm, setPhotoWidthCm] = useState<number>(initialConfig.settings.photoWidthCm);
+  const [photoHeightCm, setPhotoHeightCm] = useState<number>(initialConfig.settings.photoHeightCm);
+  const [lockAspectRatio, setLockAspectRatio] = useState<boolean>(
+    initialConfig.settings.lockAspectRatio
+  );
+  const [lockedRatio, setLockedRatio] = useState<number>(
+    initialConfig.settings.photoHeightCm > 0
+      ? initialConfig.settings.photoWidthCm / initialConfig.settings.photoHeightCm
+      : 3.0 / 4.0
+  );
 
   // Print Layout Settings
-  const [layout, setLayout] = useState<PhotoPrintLayout>('horizontal');
-  const [paperOrientation, setPaperOrientation] = useState<'portrait' | 'landscape'>('landscape');
-  const [gapMm, setGapMm] = useState<number>(4);
-  const [horizontalAlign, setHorizontalAlign] = useState<PhotoHorizontalAlign>('center');
-  const [verticalAlign, setVerticalAlign] = useState<PhotoVerticalAlign>('top');
-  const [marginsMm, setMarginsMm] = useState<PhotoMarginsMm>(DEFAULT_PHOTO_MARGINS_MM);
-  const [showCutLines, setShowCutLines] = useState<boolean>(true);
-  const [stripExtension, setStripExtension] = useState<boolean>(false);
-  const [showGuardianName, setShowGuardianName] = useState<boolean>(true);
-  const [fitMode, setFitMode] = useState<'cover' | 'contain'>('cover');
+  const [layout, setLayout] = useState<PhotoPrintLayout>(initialConfig.settings.layout);
+  const [paperOrientation, setPaperOrientation] = useState<'portrait' | 'landscape'>(
+    initialConfig.settings.paperOrientation
+  );
+  const [gapMm, setGapMm] = useState<number>(initialConfig.settings.gapMm);
+  const [horizontalAlign, setHorizontalAlign] = useState<PhotoHorizontalAlign>(
+    initialConfig.settings.horizontalAlign
+  );
+  const [verticalAlign, setVerticalAlign] = useState<PhotoVerticalAlign>(
+    initialConfig.settings.verticalAlign
+  );
+  const [marginsMm, setMarginsMm] = useState<PhotoMarginsMm>(initialConfig.settings.marginsMm);
+  const [showCutLines, setShowCutLines] = useState<boolean>(initialConfig.settings.showCutLines);
+  const [stripExtension, setStripExtension] = useState<boolean>(
+    initialConfig.settings.stripExtension
+  );
+  const [showGuardianName, setShowGuardianName] = useState<boolean>(
+    initialConfig.settings.showGuardianName
+  );
+  const [fitMode, setFitMode] = useState<'cover' | 'contain'>(initialConfig.settings.fitMode);
   const [previewZoom, setPreviewZoom] = useState<number>(0.48);
   const [isFullscreenPreviewOpen, setIsFullscreenPreviewOpen] = useState<boolean>(false);
   const [blockedPreviewUrl, setBlockedPreviewUrl] = useState<string | null>(null);
@@ -140,6 +255,7 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
       setAssets(storageService.getImageAssets());
       setGuardians(storageService.getGuardians());
       setUsageSummary(storageService.getFirestoreUsageSummary());
+      setSavedPresets(storageService.getPhotoPrintPresets());
     };
     refresh();
     return storageService.subscribe(refresh);
@@ -249,6 +365,207 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
   );
   const effectivePhotoWidthMm = Number((effectivePhotoWidthCm * 10).toFixed(2));
   const effectivePhotoHeightMm = Number((effectivePhotoHeightCm * 10).toFixed(2));
+
+  const currentSettingsSnapshot = useMemo<PhotoPrintSettingsSnapshot>(
+    () => ({
+      sizePreset,
+      photoWidthCm: effectivePhotoWidthCm,
+      photoHeightCm: effectivePhotoHeightCm,
+      lockAspectRatio,
+      layout,
+      paperOrientation,
+      horizontalAlign,
+      verticalAlign,
+      gapMm: effectiveGapMm,
+      marginsMm: {
+        top: Math.max(0, Math.min(80, Number(marginsMm.top) || 0)),
+        right: Math.max(0, Math.min(80, Number(marginsMm.right) || 0)),
+        bottom: Math.max(0, Math.min(80, Number(marginsMm.bottom) || 0)),
+        left: Math.max(0, Math.min(80, Number(marginsMm.left) || 0)),
+      },
+      showCutLines,
+      stripExtension,
+      showGuardianName,
+      fitMode,
+    }),
+    [
+      sizePreset,
+      effectivePhotoWidthCm,
+      effectivePhotoHeightCm,
+      lockAspectRatio,
+      layout,
+      paperOrientation,
+      horizontalAlign,
+      verticalAlign,
+      effectiveGapMm,
+      marginsMm,
+      showCutLines,
+      stripExtension,
+      showGuardianName,
+      fitMode,
+    ]
+  );
+
+  const selectedPreset = useMemo(
+    () => savedPresets.find((p) => p.id === selectedPresetId) || null,
+    [savedPresets, selectedPresetId]
+  );
+
+  const isSelectedPresetModified = useMemo(
+    () => Boolean(selectedPreset && !arePhotoPrintSettingsEqual(currentSettingsSnapshot, selectedPreset)),
+    [selectedPreset, currentSettingsSnapshot]
+  );
+
+  const suggestedPresetName = useMemo(
+    () => buildSuggestedPresetName(currentSettingsSnapshot),
+    [currentSettingsSnapshot]
+  );
+
+  const applyPhotoPrintSettings = (
+    settings: PhotoPrintSettingsSnapshot,
+    presetId = '',
+    presetName?: string
+  ) => {
+    setSizePreset(settings.sizePreset);
+    setPhotoWidthCm(settings.photoWidthCm);
+    setPhotoHeightCm(settings.photoHeightCm);
+    setLockAspectRatio(settings.lockAspectRatio);
+    setLockedRatio(
+      settings.photoHeightCm > 0 ? settings.photoWidthCm / settings.photoHeightCm : 3.0 / 4.0
+    );
+    setLayout(settings.layout);
+    setPaperOrientation(settings.paperOrientation);
+    setHorizontalAlign(settings.horizontalAlign);
+    setVerticalAlign(settings.verticalAlign);
+    setGapMm(settings.gapMm);
+    setMarginsMm({ ...settings.marginsMm });
+    setShowCutLines(settings.showCutLines);
+    setStripExtension(settings.stripExtension);
+    setShowGuardianName(settings.showGuardianName);
+    setFitMode(settings.fitMode);
+    setSelectedPresetId(presetId);
+    if (presetName !== undefined) {
+      setPresetNameInput(presetName);
+    }
+  };
+
+  // Auto-apply default cloud preset on first load if no local draft existed
+  useEffect(() => {
+    if (hasAutoAppliedInitialDefaultRef.current || savedPresets.length === 0) return;
+    const defaultPreset = savedPresets.find((p) => p.isDefault) || savedPresets[0];
+    if (defaultPreset) {
+      hasAutoAppliedInitialDefaultRef.current = true;
+      applyPhotoPrintSettings(defaultPreset, defaultPreset.id, defaultPreset.name);
+    }
+  }, [savedPresets]);
+
+  // Clear selectedPresetId if that preset was removed from another tab/device
+  useEffect(() => {
+    if (selectedPresetId && !savedPresets.some((p) => p.id === selectedPresetId)) {
+      setSelectedPresetId('');
+    }
+  }, [savedPresets, selectedPresetId]);
+
+  // Persist last-used settings locally (no Firestore write) for convenient tab switching
+  useEffect(() => {
+    storageService.saveLastPhotoPrintSettings({
+      ...currentSettingsSnapshot,
+      selectedPresetId,
+    });
+  }, [currentSettingsSnapshot, selectedPresetId]);
+
+  const handleSelectSavedPreset = (preset: PhotoPrintPreset) => {
+    applyPhotoPrintSettings(preset, preset.id, preset.name);
+    onNotify(`เรียกใช้ชุดตั้งค่า "${preset.name}" แล้ว`, 'info');
+  };
+
+  const handleSaveNewPreset = async () => {
+    const cleanName = presetNameInput.trim() || suggestedPresetName;
+    setIsSavingPreset(true);
+    try {
+      const saved = await storageService.savePhotoPrintPreset({
+        ...currentSettingsSnapshot,
+        name: cleanName,
+        isDefault: savedPresets.length === 0,
+      });
+      setSelectedPresetId(saved.id);
+      setPresetNameInput(saved.name);
+      onNotify(`บันทึกชุดตั้งค่า "${saved.name}" ลงฐานข้อมูลแล้ว`, 'success');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'ไม่สามารถบันทึกชุดตั้งค่าการพิมพ์ได้',
+        'error'
+      );
+    } finally {
+      setIsSavingPreset(false);
+    }
+  };
+
+  const handleUpdateSelectedPreset = async () => {
+    if (!selectedPreset) {
+      await handleSaveNewPreset();
+      return;
+    }
+    const cleanName = presetNameInput.trim() || selectedPreset.name;
+    setIsSavingPreset(true);
+    try {
+      const updated = await storageService.savePhotoPrintPreset({
+        ...currentSettingsSnapshot,
+        id: selectedPreset.id,
+        name: cleanName,
+        isDefault: Boolean(selectedPreset.isDefault),
+      });
+      setSelectedPresetId(updated.id);
+      setPresetNameInput(updated.name);
+      onNotify(`อัปเดตชุดตั้งค่า "${updated.name}" เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'ไม่สามารถอัปเดตชุดตั้งค่าการพิมพ์ได้',
+        'error'
+      );
+    } finally {
+      setIsSavingPreset(false);
+    }
+  };
+
+  const handleSetDefaultPreset = async (presetId: string) => {
+    setIsSavingPreset(true);
+    try {
+      await storageService.setDefaultPhotoPrintPreset(presetId);
+      onNotify('ตั้งชุดตั้งค่านี้เป็นค่าเริ่มต้นเรียบร้อยแล้ว', 'success');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'ไม่สามารถตั้งเป็นค่าเริ่มต้นได้',
+        'error'
+      );
+    } finally {
+      setIsSavingPreset(false);
+    }
+  };
+
+  const handleDeletePreset = async (presetId: string) => {
+    setIsSavingPreset(true);
+    try {
+      await storageService.deletePhotoPrintPreset(presetId);
+      if (selectedPresetId === presetId) {
+        setSelectedPresetId('');
+        setPresetNameInput('');
+      }
+      onNotify('ลบชุดตั้งค่าการพิมพ์ออกจากฐานข้อมูลแล้ว', 'info');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'ไม่สามารถลบชุดตั้งค่าได้',
+        'error'
+      );
+    } finally {
+      setIsSavingPreset(false);
+    }
+  };
+
+  const handleResetPrintSettingsToDefault = () => {
+    applyPhotoPrintSettings(DEFAULT_PHOTO_PRINT_SETTINGS, '', '');
+    onNotify('รีเซ็ตการตั้งค่าขนาดรูปและรูปแบบแถวเป็นค่าเริ่มต้นแล้ว', 'info');
+  };
 
   const hasGuardianNames = useMemo(
     () => showGuardianName && hasLinkedGuardianNames(expandedSelectedAssets, guardians),
@@ -1132,6 +1449,161 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
                 </a>
               </div>
             )}
+
+            {/* Saved Print Settings Presets (Save & 1-Click Recall) */}
+            <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-200/80 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <Bookmark className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="text-[11px] font-bold text-slate-800">
+                    ชุดตั้งค่าที่บันทึกไว้ (เรียกใช้ด่วน)
+                  </span>
+                  <span className="text-[10px] font-mono font-semibold text-blue-700 bg-white border border-blue-200 px-1.5 py-0.5 rounded-md">
+                    {savedPresets.length} ชุด
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetPrintSettingsToDefault}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                  title="คืนค่าตั้งต้น (1.5 นิ้ว • แนวนอน • A4 แนวนอน)"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>รีเซ็ตค่าเริ่มต้น</span>
+                </button>
+              </div>
+
+              {/* Save / Update Controls */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+                <input
+                  type="text"
+                  maxLength={150}
+                  value={presetNameInput}
+                  onChange={(e) => setPresetNameInput(e.target.value)}
+                  placeholder={`ชื่อชุดตั้งค่า (ว่างไว้: ${suggestedPresetName})`}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 font-sarabun focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {selectedPreset && (
+                    <button
+                      type="button"
+                      disabled={isSavingPreset}
+                      onClick={handleUpdateSelectedPreset}
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50 ${
+                        isSelectedPresetModified
+                          ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-xs'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                      }`}
+                      title={`บันทึกทับชุดตั้งค่า "${selectedPreset.name}"`}
+                    >
+                      {isSavingPreset ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isSelectedPresetModified ? 'บันทึกทับ (มีการแก้)' : 'บันทึกทับ'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isSavingPreset}
+                    onClick={handleSaveNewPreset}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                    title="บันทึกค่าขนาดรูป รูปแบบแถว และขอบกระดาษปัจจุบันเป็นชุดใหม่"
+                  >
+                    {isSavingPreset ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                    <span>บันทึกเพิ่ม</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Preset List */}
+              {savedPresets.length === 0 ? (
+                <div className="p-2.5 bg-white/80 rounded-xl border border-dashed border-blue-200 text-[11px] text-slate-500 font-sarabun">
+                  ยังไม่มีชุดตั้งค่าที่บันทึกไว้ — ปรับขนาดรูป รูปแบบแถว และระยะขอบด้านล่าง แล้วกด{' '}
+                  <strong className="text-blue-700">&quot;บันทึกเพิ่ม&quot;</strong>{' '}
+                  เพื่อเก็บไว้เรียกใช้ใน 1 คลิก
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                  {savedPresets.map((preset) => {
+                    const isActive = selectedPresetId === preset.id;
+                    const layoutLabel = preset.layout === 'vertical' ? 'แนวตั้ง' : 'แนวนอน';
+                    const paperLabel =
+                      preset.paperOrientation === 'portrait' ? 'A4 ตั้ง' : 'A4 นอน';
+                    return (
+                      <div
+                        key={preset.id}
+                        className={`p-2 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                          isActive
+                            ? 'bg-white border-blue-400 ring-1 ring-blue-200 shadow-2xs'
+                            : 'bg-white/90 border-slate-200 hover:border-blue-300 hover:bg-white'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSavedPreset(preset)}
+                          className="flex-1 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {preset.isDefault && (
+                              <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
+                            )}
+                            <span className="text-xs font-bold text-slate-800 truncate">
+                              {preset.name}
+                            </span>
+                            {isActive && (
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                                  isSelectedPresetModified
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-blue-100 text-blue-700'
+                                }`}
+                              >
+                                {isSelectedPresetModified ? 'แก้ไขจากชุดนี้' : 'ใช้งานอยู่'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-sarabun truncate mt-0.5">
+                            {preset.photoWidthCm}×{preset.photoHeightCm} ซม. • {layoutLabel} •{' '}
+                            {paperLabel} • ห่าง {preset.gapMm} มม. • ขอบ{' '}
+                            {preset.marginsMm.top}/{preset.marginsMm.right}/
+                            {preset.marginsMm.bottom}/{preset.marginsMm.left} มม.
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!preset.isDefault && (
+                            <button
+                              type="button"
+                              disabled={isSavingPreset}
+                              onClick={() => handleSetDefaultPreset(preset.id)}
+                              className="p-1 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                              title="ตั้งเป็นค่าเริ่มต้นเมื่อเปิดหน้านี้"
+                            >
+                              <Star className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isSavingPreset}
+                            onClick={() => handleDeletePreset(preset.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                            title="ลบชุดตั้งค่านี้ออกจากฐานข้อมูล"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             {/* Photo Size Selection (1 in, 1.5 in, 2 in, Custom cm) */}
             <div className="p-3 bg-slate-50/90 rounded-xl border border-slate-200/80 space-y-2.5 text-xs">

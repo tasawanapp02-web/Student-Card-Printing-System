@@ -323,4 +323,26 @@ export const DIRTY_DOZEN_TEST_VECTORS: DirtyDozenCase[] = [
     },
     expectedResult: 'PERMISSION_DENIED',
   },
+  {
+    id: 16,
+    name: 'Out-of-Range Photo Dimensions & Shadow Field on PhotoPrintPreset',
+    collection: 'photo_print_presets',
+    docId: 'php_poison_1',
+    operation: 'create',
+    auth: {
+      uid: 'user_a',
+      email: 'user_a@example.com',
+      emailVerified: true,
+    },
+    payload: {
+      id: 'php_poison_1',
+      ownerId: 'user_a',
+      name: 'Invalid Size',
+      sizePreset: 'custom',
+      photoWidthCm: 999,
+      photoHeightCm: -5,
+      extraGhost: true,
+    },
+    expectedResult: 'PERMISSION_DENIED',
+  },
 ];

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { UserAccount } from '../types';
 import { storageService } from '../utils/storage';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   CreditCard,
   Users,
@@ -242,8 +243,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             </div>
 
-            {/* Right: Desktop Academic Year, Export, User Profile & Logout */}
+            {/* Right: PWA Install, Desktop Academic Year, Export, User Profile & Logout */}
             <div className="flex items-center gap-2.5 shrink-0">
+              <PWAInstallButton />
               {/* Academic Year Badge (Desktop only) */}
               <div
                 className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium border border-slate-200 cursor-pointer transition-colors"
