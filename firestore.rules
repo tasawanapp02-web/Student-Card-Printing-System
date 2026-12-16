@@ -376,9 +376,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerId', 'name', 'isDefault', 'sizePreset', 'photoWidthCm', 'photoHeightCm',
-          'lockAspectRatio', 'layout', 'paperOrientation', 'horizontalAlign', 'verticalAlign',
-          'gapMm', 'marginsMm', 'showCutLines', 'stripExtension', 'showGuardianName',
-          'fitMode', 'createdAt', 'updatedAt'
+          'lockAspectRatio', 'layout', 'paperSizePreset', 'paperOrientation', 'paperWidthCm',
+          'paperHeightCm', 'horizontalAlign', 'verticalAlign', 'gapMm', 'marginsMm',
+          'showCutLines', 'stripExtension', 'showGuardianName', 'fitMode', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id == docId
         && isValidId(data.ownerId)
@@ -389,7 +389,10 @@ service cloud.firestore {
         && data.photoHeightCm is number && data.photoHeightCm >= 1 && data.photoHeightCm <= 26
         && data.lockAspectRatio is bool
         && data.layout in ['vertical', 'horizontal']
+        && (!('paperSizePreset' in data) || data.paperSizePreset in ['a4', 'custom'])
         && data.paperOrientation in ['portrait', 'landscape']
+        && (!('paperWidthCm' in data) || (data.paperWidthCm is number && data.paperWidthCm >= 3 && data.paperWidthCm <= 100))
+        && (!('paperHeightCm' in data) || (data.paperHeightCm is number && data.paperHeightCm >= 3 && data.paperHeightCm <= 100))
         && data.horizontalAlign in ['left', 'center', 'right']
         && data.verticalAlign in ['top', 'center', 'bottom']
         && data.gapMm is number && data.gapMm >= 0.5 && data.gapMm <= 30
@@ -689,9 +692,9 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly(['isDefault', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'isDefault', 'sizePreset', 'photoWidthCm', 'photoHeightCm',
-            'lockAspectRatio', 'layout', 'paperOrientation', 'horizontalAlign', 'verticalAlign',
-            'gapMm', 'marginsMm', 'showCutLines', 'stripExtension', 'showGuardianName',
-            'fitMode', 'updatedAt'
+            'lockAspectRatio', 'layout', 'paperSizePreset', 'paperOrientation', 'paperWidthCm',
+            'paperHeightCm', 'horizontalAlign', 'verticalAlign', 'gapMm', 'marginsMm',
+            'showCutLines', 'stripExtension', 'showGuardianName', 'fitMode', 'updatedAt'
           ])
         );
       allow delete: if isValidId(presetId) && isAuthorizedAuth() && (isAdmin() || existing().ownerId == request.auth.uid);

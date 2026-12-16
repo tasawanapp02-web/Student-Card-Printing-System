@@ -3,6 +3,7 @@ import {
   Guardian,
   ImageAsset,
   ImageAssetReference,
+  PaperSizePreset,
   PhotoHorizontalAlign,
   PhotoMarginsMm,
   PhotoPrintLayout,
@@ -58,6 +59,8 @@ import {
   Save,
   Star,
   RotateCcw,
+  ArrowLeftRight,
+  FileText,
 } from 'lucide-react';
 
 const DEFAULT_PHOTO_PRINT_SETTINGS: PhotoPrintSettingsSnapshot = {
@@ -66,7 +69,10 @@ const DEFAULT_PHOTO_PRINT_SETTINGS: PhotoPrintSettingsSnapshot = {
   photoHeightCm: 4.0,
   lockAspectRatio: true,
   layout: 'horizontal',
+  paperSizePreset: 'a4',
   paperOrientation: 'landscape',
+  paperWidthCm: 29.7,
+  paperHeightCm: 21.0,
   horizontalAlign: 'center',
   verticalAlign: 'top',
   gapMm: 4,
@@ -81,16 +87,49 @@ function round2(n: number): number {
   return Number(n.toFixed(2));
 }
 
+function resolveSnapshotPaperDimensionsCm(snapshot: PhotoPrintSettingsSnapshot): {
+  preset: PaperSizePreset;
+  widthCm: number;
+  heightCm: number;
+} {
+  const preset: PaperSizePreset = snapshot.paperSizePreset === 'custom' ? 'custom' : 'a4';
+  if (preset === 'a4') {
+    return snapshot.paperOrientation === 'portrait'
+      ? { preset: 'a4', widthCm: 21, heightCm: 29.7 }
+      : { preset: 'a4', widthCm: 29.7, heightCm: 21 };
+  }
+  const fallbackW = snapshot.paperOrientation === 'portrait' ? 21 : 29.7;
+  const fallbackH = snapshot.paperOrientation === 'portrait' ? 29.7 : 21;
+  return {
+    preset: 'custom',
+    widthCm: round2(
+      typeof snapshot.paperWidthCm === 'number' && Number.isFinite(snapshot.paperWidthCm)
+        ? Math.max(3, Math.min(100, snapshot.paperWidthCm))
+        : fallbackW
+    ),
+    heightCm: round2(
+      typeof snapshot.paperHeightCm === 'number' && Number.isFinite(snapshot.paperHeightCm)
+        ? Math.max(3, Math.min(100, snapshot.paperHeightCm))
+        : fallbackH
+    ),
+  };
+}
+
 function arePhotoPrintSettingsEqual(
   a: PhotoPrintSettingsSnapshot,
   b: PhotoPrintSettingsSnapshot
 ): boolean {
+  const paperA = resolveSnapshotPaperDimensionsCm(a);
+  const paperB = resolveSnapshotPaperDimensionsCm(b);
   return (
     a.sizePreset === b.sizePreset &&
     round2(a.photoWidthCm) === round2(b.photoWidthCm) &&
     round2(a.photoHeightCm) === round2(b.photoHeightCm) &&
     Boolean(a.lockAspectRatio) === Boolean(b.lockAspectRatio) &&
     a.layout === b.layout &&
+    paperA.preset === paperB.preset &&
+    round2(paperA.widthCm) === round2(paperB.widthCm) &&
+    round2(paperA.heightCm) === round2(paperB.heightCm) &&
     a.paperOrientation === b.paperOrientation &&
     a.horizontalAlign === b.horizontalAlign &&
     a.verticalAlign === b.verticalAlign &&
@@ -116,8 +155,14 @@ function buildSuggestedPresetName(snapshot: PhotoPrintSettingsSnapshot): string 
           ? '2 นิ้ว'
           : 'กำหนดเอง';
   const layoutLabel = snapshot.layout === 'vertical' ? 'เรียงแนวตั้ง' : 'เรียงแนวนอน';
-  const orientationLabel = snapshot.paperOrientation === 'portrait' ? 'A4 ตั้ง' : 'A4 นอน';
-  return `${sizeLabel} (${round2(snapshot.photoWidthCm)}×${round2(snapshot.photoHeightCm)} ซม.) • ${layoutLabel} • ${orientationLabel}`;
+  const paper = resolveSnapshotPaperDimensionsCm(snapshot);
+  const paperLabel =
+    paper.preset === 'custom'
+      ? `กระดาษ ${paper.widthCm}×${paper.heightCm} ซม.`
+      : snapshot.paperOrientation === 'portrait'
+        ? 'A4 ตั้ง'
+        : 'A4 นอน';
+  return `${sizeLabel} (${round2(snapshot.photoWidthCm)}×${round2(snapshot.photoHeightCm)} ซม.) • ${layoutLabel} • ${paperLabel}`;
 }
 
 const PHOTO_SIZE_PRESETS: Array<{
@@ -213,11 +258,15 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
       : 3.0 / 4.0
   );
 
-  // Print Layout Settings
+  // Print Layout & Paper Size Settings
+  const initialPaper = resolveSnapshotPaperDimensionsCm(initialConfig.settings);
   const [layout, setLayout] = useState<PhotoPrintLayout>(initialConfig.settings.layout);
+  const [paperSizePreset, setPaperSizePreset] = useState<PaperSizePreset>(initialPaper.preset);
   const [paperOrientation, setPaperOrientation] = useState<'portrait' | 'landscape'>(
     initialConfig.settings.paperOrientation
   );
+  const [paperWidthCm, setPaperWidthCm] = useState<number>(initialPaper.widthCm);
+  const [paperHeightCm, setPaperHeightCm] = useState<number>(initialPaper.heightCm);
   const [gapMm, setGapMm] = useState<number>(initialConfig.settings.gapMm);
   const [horizontalAlign, setHorizontalAlign] = useState<PhotoHorizontalAlign>(
     initialConfig.settings.horizontalAlign
@@ -366,6 +415,37 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
   const effectivePhotoWidthMm = Number((effectivePhotoWidthCm * 10).toFixed(2));
   const effectivePhotoHeightMm = Number((effectivePhotoHeightCm * 10).toFixed(2));
 
+  const effectivePaperWidthCm =
+    paperSizePreset === 'a4'
+      ? paperOrientation === 'portrait'
+        ? 21
+        : 29.7
+      : Number(
+          Math.max(
+            3,
+            Math.min(100, Number.isFinite(paperWidthCm) && paperWidthCm > 0 ? paperWidthCm : 29.7)
+          ).toFixed(2)
+        );
+  const effectivePaperHeightCm =
+    paperSizePreset === 'a4'
+      ? paperOrientation === 'portrait'
+        ? 29.7
+        : 21
+      : Number(
+          Math.max(
+            3,
+            Math.min(100, Number.isFinite(paperHeightCm) && paperHeightCm > 0 ? paperHeightCm : 21)
+          ).toFixed(2)
+        );
+  const effectivePaperWidthMm = Number((effectivePaperWidthCm * 10).toFixed(2));
+  const effectivePaperHeightMm = Number((effectivePaperHeightCm * 10).toFixed(2));
+  const effectivePaperOrientation: 'portrait' | 'landscape' =
+    paperSizePreset === 'custom'
+      ? effectivePaperWidthCm <= effectivePaperHeightCm
+        ? 'portrait'
+        : 'landscape'
+      : paperOrientation;
+
   const currentSettingsSnapshot = useMemo<PhotoPrintSettingsSnapshot>(
     () => ({
       sizePreset,
@@ -373,7 +453,10 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
       photoHeightCm: effectivePhotoHeightCm,
       lockAspectRatio,
       layout,
-      paperOrientation,
+      paperSizePreset,
+      paperOrientation: effectivePaperOrientation,
+      paperWidthCm: effectivePaperWidthCm,
+      paperHeightCm: effectivePaperHeightCm,
       horizontalAlign,
       verticalAlign,
       gapMm: effectiveGapMm,
@@ -394,7 +477,10 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
       effectivePhotoHeightCm,
       lockAspectRatio,
       layout,
-      paperOrientation,
+      paperSizePreset,
+      effectivePaperOrientation,
+      effectivePaperWidthCm,
+      effectivePaperHeightCm,
       horizontalAlign,
       verticalAlign,
       effectiveGapMm,
@@ -426,6 +512,7 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
     presetId = '',
     presetName?: string
   ) => {
+    const resolvedPaper = resolveSnapshotPaperDimensionsCm(settings);
     setSizePreset(settings.sizePreset);
     setPhotoWidthCm(settings.photoWidthCm);
     setPhotoHeightCm(settings.photoHeightCm);
@@ -434,7 +521,10 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
       settings.photoHeightCm > 0 ? settings.photoWidthCm / settings.photoHeightCm : 3.0 / 4.0
     );
     setLayout(settings.layout);
+    setPaperSizePreset(resolvedPaper.preset);
     setPaperOrientation(settings.paperOrientation);
+    setPaperWidthCm(resolvedPaper.widthCm);
+    setPaperHeightCm(resolvedPaper.heightCm);
     setHorizontalAlign(settings.horizontalAlign);
     setVerticalAlign(settings.verticalAlign);
     setGapMm(settings.gapMm);
@@ -576,23 +666,27 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
     () =>
       getPhotoPrintSheetMetrics(
         layout,
-        paperOrientation,
+        effectivePaperOrientation,
         effectiveGapMm,
         showGuardianName,
         marginsMm,
         effectivePhotoWidthMm,
         effectivePhotoHeightMm,
-        hasGuardianNames
+        hasGuardianNames,
+        effectivePaperWidthMm,
+        effectivePaperHeightMm
       ),
     [
       layout,
-      paperOrientation,
+      effectivePaperOrientation,
       effectiveGapMm,
       showGuardianName,
       marginsMm,
       effectivePhotoWidthMm,
       effectivePhotoHeightMm,
       hasGuardianNames,
+      effectivePaperWidthMm,
+      effectivePaperHeightMm,
     ]
   );
 
@@ -601,24 +695,28 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
       paginatePhotoPrintAssets(
         expandedSelectedAssets,
         layout,
-        paperOrientation,
+        effectivePaperOrientation,
         effectiveGapMm,
         showGuardianName,
         marginsMm,
         effectivePhotoWidthMm,
         effectivePhotoHeightMm,
-        hasGuardianNames
+        hasGuardianNames,
+        effectivePaperWidthMm,
+        effectivePaperHeightMm
       ),
     [
       expandedSelectedAssets,
       layout,
-      paperOrientation,
+      effectivePaperOrientation,
       effectiveGapMm,
       showGuardianName,
       marginsMm,
       effectivePhotoWidthMm,
       effectivePhotoHeightMm,
       hasGuardianNames,
+      effectivePaperWidthMm,
+      effectivePaperHeightMm,
     ]
   );
 
@@ -721,12 +819,80 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
 
   const handleSelectLayout = (nextLayout: PhotoPrintLayout) => {
     setLayout(nextLayout);
-    // Smart default orientation per layout (user can still override manually)
-    if (nextLayout === 'vertical') {
-      setPaperOrientation('portrait');
-    } else {
-      setPaperOrientation('landscape');
+    // Smart default orientation per layout when in A4 mode (preserve custom paper dimensions)
+    if (paperSizePreset === 'a4') {
+      if (nextLayout === 'vertical') {
+        setPaperOrientation('portrait');
+        setPaperWidthCm(21);
+        setPaperHeightCm(29.7);
+      } else {
+        setPaperOrientation('landscape');
+        setPaperWidthCm(29.7);
+        setPaperHeightCm(21);
+      }
     }
+  };
+
+  const handleSelectA4Paper = (orientation: 'portrait' | 'landscape') => {
+    setPaperSizePreset('a4');
+    setPaperOrientation(orientation);
+    setPaperWidthCm(orientation === 'portrait' ? 21 : 29.7);
+    setPaperHeightCm(orientation === 'portrait' ? 29.7 : 21);
+  };
+
+  const handleSelectCustomPaper = () => {
+    setPaperSizePreset('custom');
+    setPaperWidthCm(effectivePaperWidthCm);
+    setPaperHeightCm(effectivePaperHeightCm);
+  };
+
+  const handlePaperWidthCmChange = (rawValue: string) => {
+    const val = Number(rawValue);
+    setPaperSizePreset('custom');
+    if (!Number.isFinite(val)) {
+      setPaperWidthCm(21);
+      return;
+    }
+    setPaperWidthCm(val);
+  };
+
+  const handlePaperWidthCmBlur = () => {
+    const clamped = Math.max(
+      3,
+      Math.min(100, Number((Number.isFinite(paperWidthCm) && paperWidthCm > 0 ? paperWidthCm : 21).toFixed(2)))
+    );
+    setPaperWidthCm(clamped);
+  };
+
+  const handlePaperHeightCmChange = (rawValue: string) => {
+    const val = Number(rawValue);
+    setPaperSizePreset('custom');
+    if (!Number.isFinite(val)) {
+      setPaperHeightCm(29.7);
+      return;
+    }
+    setPaperHeightCm(val);
+  };
+
+  const handlePaperHeightCmBlur = () => {
+    const clamped = Math.max(
+      3,
+      Math.min(100, Number((Number.isFinite(paperHeightCm) && paperHeightCm > 0 ? paperHeightCm : 29.7).toFixed(2)))
+    );
+    setPaperHeightCm(clamped);
+  };
+
+  const handleSwapPaperDimensions = () => {
+    const nextW = effectivePaperHeightCm;
+    const nextH = effectivePaperWidthCm;
+    if (paperSizePreset === 'a4') {
+      const nextOrientation = paperOrientation === 'portrait' ? 'landscape' : 'portrait';
+      handleSelectA4Paper(nextOrientation);
+      return;
+    }
+    setPaperWidthCm(nextW);
+    setPaperHeightCm(nextH);
+    setPaperOrientation(nextW <= nextH ? 'portrait' : 'landscape');
   };
 
   const getAssetQuantity = (assetId: string): number => {
@@ -902,7 +1068,10 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
       enableSlot2: false,
       photoPrintConfig: {
         layout,
-        paperOrientation,
+        paperSizePreset,
+        paperOrientation: effectivePaperOrientation,
+        paperWidthMm: effectivePaperWidthMm,
+        paperHeightMm: effectivePaperHeightMm,
         photoWidthMm: effectivePhotoWidthMm,
         photoHeightMm: effectivePhotoHeightMm,
         gapMm: effectiveGapMm,
@@ -1067,7 +1236,848 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
         </div>
       </div>
 
-      {/* Main 2-Column Workspace */}
+      {/* Row 2: Full-Width Print Settings Panel (spanning across both columns above Photo Library & Print Preview) */}
+      <div className="no-print bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h3 className="text-sm font-bold text-slate-800">
+              ตั้งค่าการพิมพ์ ขนาดรูป และรูปแบบแถว
+            </h3>
+            <p className="text-[11px] text-slate-500 font-sarabun">
+              ขนาดภาพพิมพ์จริง: กว้าง <strong>{effectivePhotoWidthCm} ซม.</strong> × สูง{' '}
+              <strong>{effectivePhotoHeightCm} ซม.</strong> ({effectivePhotoWidthMm} ×{' '}
+              {effectivePhotoHeightMm} มม.) • กระดาษ:{' '}
+              <strong>
+                {paperSizePreset === 'a4'
+                  ? `A4 ${paperOrientation === 'portrait' ? 'แนวตั้ง' : 'แนวนอน'} (${effectivePaperWidthCm} × ${effectivePaperHeightCm} ซม.)`
+                  : `กำหนดเอง (${effectivePaperWidthCm} × ${effectivePaperHeightCm} ซม.)`}
+              </strong>{' '}
+              พร้อมชื่อรูป
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={expandedSelectedAssets.length === 0}
+              onClick={() => setIsFullscreenPreviewOpen(true)}
+              className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>ขยายตัวอย่าง</span>
+            </button>
+            <button
+              type="button"
+              disabled={expandedSelectedAssets.length === 0}
+              onClick={handleOpenPrintPreviewTab}
+              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-4 h-4" />
+              <span>หน้าตัวอย่าง / สั่งพิมพ์ ({expandedSelectedAssets.length})</span>
+            </button>
+          </div>
+        </div>
+
+        {blockedPreviewUrl && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-2 text-xs">
+            <span className="text-amber-900 font-sarabun">
+              เบราว์เซอร์บล็อกการเปิดแท็บใหม่อัตโนมัติ กดปุ่มขวาเพื่อเปิดหน้าตัวอย่างการพิมพ์:
+            </span>
+            <a
+              href={blockedPreviewUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="px-3 py-1.5 bg-amber-600 text-white font-bold rounded-lg flex items-center gap-1 shrink-0"
+            >
+              <span>เปิดแท็บพิมพ์</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        )}
+
+        {/* 3-Column Full-Width Settings Grid */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          {/* Column 1: Saved Print Settings Presets (Save & 1-Click Recall) */}
+          <div className="xl:col-span-4 p-3 bg-blue-50/50 rounded-xl border border-blue-200/80 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <Bookmark className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span className="text-[11px] font-bold text-slate-800">
+                  ชุดตั้งค่าที่บันทึกไว้ (เรียกใช้ด่วน)
+                </span>
+                <span className="text-[10px] font-mono font-semibold text-blue-700 bg-white border border-blue-200 px-1.5 py-0.5 rounded-md">
+                  {savedPresets.length} ชุด
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetPrintSettingsToDefault}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                title="คืนค่าตั้งต้น (1.5 นิ้ว • แนวนอน • A4 แนวนอน)"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>รีเซ็ตค่าเริ่มต้น</span>
+              </button>
+            </div>
+
+            {/* Save / Update Controls */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+              <input
+                type="text"
+                maxLength={150}
+                value={presetNameInput}
+                onChange={(e) => setPresetNameInput(e.target.value)}
+                placeholder={`ชื่อชุดตั้งค่า (ว่างไว้: ${suggestedPresetName})`}
+                className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 font-sarabun focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <div className="flex items-center gap-1.5 shrink-0">
+                {selectedPreset && (
+                  <button
+                    type="button"
+                    disabled={isSavingPreset}
+                    onClick={handleUpdateSelectedPreset}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50 ${
+                      isSelectedPresetModified
+                        ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-xs'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                    title={`บันทึกทับชุดตั้งค่า "${selectedPreset.name}"`}
+                  >
+                    {isSavingPreset ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isSelectedPresetModified ? 'บันทึกทับ (มีการแก้)' : 'บันทึกทับ'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isSavingPreset}
+                  onClick={handleSaveNewPreset}
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                  title="บันทึกค่าขนาดรูป ขนาดกระดาษ รูปแบบแถว และขอบกระดาษปัจจุบันเป็นชุดใหม่"
+                >
+                  {isSavingPreset ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>บันทึกเพิ่ม</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Preset List */}
+            {savedPresets.length === 0 ? (
+              <div className="p-2.5 bg-white/80 rounded-xl border border-dashed border-blue-200 text-[11px] text-slate-500 font-sarabun">
+                ยังไม่มีชุดตั้งค่าที่บันทึกไว้ — ปรับขนาดรูป ขนาดกระดาษ รูปแบบแถว และระยะขอบ แล้วกด{' '}
+                <strong className="text-blue-700">&quot;บันทึกเพิ่ม&quot;</strong>{' '}
+                เพื่อเก็บไว้เรียกใช้ใน 1 คลิก
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                {savedPresets.map((preset) => {
+                  const isActive = selectedPresetId === preset.id;
+                  const layoutLabel = preset.layout === 'vertical' ? 'แนวตั้ง' : 'แนวนอน';
+                  const resolvedPaper = resolveSnapshotPaperDimensionsCm(preset);
+                  const paperLabel =
+                    resolvedPaper.preset === 'custom'
+                      ? `กระดาษ ${resolvedPaper.widthCm}×${resolvedPaper.heightCm} ซม.`
+                      : preset.paperOrientation === 'portrait'
+                        ? 'A4 ตั้ง'
+                        : 'A4 นอน';
+                  return (
+                    <div
+                      key={preset.id}
+                      className={`p-2 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                        isActive
+                          ? 'bg-white border-blue-400 ring-1 ring-blue-200 shadow-2xs'
+                          : 'bg-white/90 border-slate-200 hover:border-blue-300 hover:bg-white'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSavedPreset(preset)}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {preset.isDefault && (
+                            <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
+                          )}
+                          <span className="text-xs font-bold text-slate-800 truncate">
+                            {preset.name}
+                          </span>
+                          {isActive && (
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                                isSelectedPresetModified
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-blue-100 text-blue-700'
+                              }`}
+                            >
+                              {isSelectedPresetModified ? 'แก้ไขจากชุดนี้' : 'ใช้งานอยู่'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-sarabun truncate mt-0.5">
+                          {preset.photoWidthCm}×{preset.photoHeightCm} ซม. • {layoutLabel} •{' '}
+                          {paperLabel} • ห่าง {preset.gapMm} มม. • ขอบ{' '}
+                          {preset.marginsMm.top}/{preset.marginsMm.right}/
+                          {preset.marginsMm.bottom}/{preset.marginsMm.left} มม.
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!preset.isDefault && (
+                          <button
+                            type="button"
+                            disabled={isSavingPreset}
+                            onClick={() => handleSetDefaultPreset(preset.id)}
+                            className="p-1 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                            title="ตั้งเป็นค่าเริ่มต้นเมื่อเปิดหน้านี้"
+                          >
+                            <Star className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isSavingPreset}
+                          onClick={() => handleDeletePreset(preset.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                          title="ลบชุดตั้งค่านี้ออกจากฐานข้อมูล"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Column 2: Photo Size (cm) & Paper Size (cm) */}
+          <div className="xl:col-span-4 space-y-3">
+            {/* Photo Size Selection (1 in, 1.5 in, 2 in, Custom cm) */}
+            <div className="p-3 bg-slate-50/90 rounded-xl border border-slate-200/80 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <Ruler className="w-3.5 h-3.5 text-blue-600" />
+                  <span>กำหนดขนาดรูปที่พิมพ์ (ซม.)</span>
+                </label>
+                <span className="text-[11px] font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                  {effectivePhotoWidthCm} × {effectivePhotoHeightCm} ซม. ({effectivePhotoWidthMm} ×{' '}
+                  {effectivePhotoHeightMm} มม.)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {PHOTO_SIZE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => handleSelectSizePreset(preset.key)}
+                    className={`py-1.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
+                      sizePreset === preset.key
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{preset.label}</div>
+                    <div
+                      className={`text-[10px] font-mono ${
+                        sizePreset === preset.key ? 'text-blue-100' : 'text-slate-400'
+                      }`}
+                    >
+                      {preset.widthCm} × {preset.heightCm} ซม.
+                    </div>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => handleSelectSizePreset('custom')}
+                  className={`py-1.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
+                    sizePreset === 'custom'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="text-xs font-bold">กรอกเอง</div>
+                  <div
+                    className={`text-[10px] font-sarabun ${
+                      sizePreset === 'custom' ? 'text-blue-100' : 'text-slate-400'
+                    }`}
+                  >
+                    ระบุเป็น ซม.
+                  </div>
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
+                <span className="text-[10px] text-slate-500 font-sarabun">
+                  {lockAspectRatio
+                    ? `สัดส่วนคงที่ (กว้าง:สูง = ${lockedRatio.toFixed(2)})`
+                    : 'ปรับความกว้างและความสูงแยกอิสระ'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleAspectLock}
+                  aria-pressed={lockAspectRatio}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${
+                    lockAspectRatio
+                      ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                  title={
+                    lockAspectRatio
+                      ? 'คลิกเพื่อปิดการล็อกสัดส่วนความกว้างและความสูง'
+                      : 'คลิกเพื่อเปิดล็อกสัดส่วนความกว้างและความสูงให้สัมพันธ์กัน'
+                  }
+                >
+                  {lockAspectRatio ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-blue-600" />
+                      <span>ล็อกสัดส่วน: เปิด</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5 text-slate-400" />
+                      <span>ล็อกสัดส่วน: ปิด</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="photo-width-cm"
+                    className="block text-[10px] font-semibold text-slate-600 font-sarabun"
+                  >
+                    ความกว้างรูป (ซม.)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="photo-width-cm"
+                      type="number"
+                      min={1}
+                      max={20}
+                      step={0.1}
+                      value={photoWidthCm}
+                      onChange={(e) => handleWidthCmChange(e.target.value)}
+                      onBlur={handleWidthCmBlur}
+                      className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
+                      ซม.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="photo-height-cm"
+                    className="block text-[10px] font-semibold text-slate-600 font-sarabun"
+                  >
+                    ความสูงรูป (ซม.)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="photo-height-cm"
+                      type="number"
+                      min={1}
+                      max={26}
+                      step={0.1}
+                      value={photoHeightCm}
+                      onChange={(e) => handleHeightCmChange(e.target.value)}
+                      onBlur={handleHeightCmBlur}
+                      className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
+                      ซม.
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Custom Paper Size Selection (A4 Portrait / A4 Landscape / Custom Width & Length in cm) */}
+            <div className="p-3 bg-slate-50/90 rounded-xl border border-slate-200/80 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>กำหนดขนาดกระดาษ (ซม.)</span>
+                </label>
+                <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                  {effectivePaperWidthCm} × {effectivePaperHeightCm} ซม. ({effectivePaperWidthMm} ×{' '}
+                  {effectivePaperHeightMm} มม.)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSelectA4Paper('portrait')}
+                  className={`py-1.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
+                    paperSizePreset === 'a4' && paperOrientation === 'portrait'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold">A4 แนวตั้ง</div>
+                  <div
+                    className={`text-[10px] font-mono ${
+                      paperSizePreset === 'a4' && paperOrientation === 'portrait'
+                        ? 'text-emerald-100'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    21 × 29.7 ซม.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectA4Paper('landscape')}
+                  className={`py-1.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
+                    paperSizePreset === 'a4' && paperOrientation === 'landscape'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold">A4 แนวนอน</div>
+                  <div
+                    className={`text-[10px] font-mono ${
+                      paperSizePreset === 'a4' && paperOrientation === 'landscape'
+                        ? 'text-emerald-100'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    29.7 × 21 ซม.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSelectCustomPaper}
+                  className={`py-1.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
+                    paperSizePreset === 'custom'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold">กำหนดเอง</div>
+                  <div
+                    className={`text-[10px] font-sarabun ${
+                      paperSizePreset === 'custom' ? 'text-emerald-100' : 'text-slate-400'
+                    }`}
+                  >
+                    ระบุเป็น ซม.
+                  </div>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-12 gap-2 items-end">
+                <div className="col-span-5 space-y-1">
+                  <label
+                    htmlFor="paper-width-cm"
+                    className="block text-[10px] font-semibold text-slate-600 font-sarabun"
+                  >
+                    ความกว้างกระดาษ (ซม.)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="paper-width-cm"
+                      type="number"
+                      min={3}
+                      max={100}
+                      step={0.1}
+                      value={paperWidthCm}
+                      onChange={(e) => handlePaperWidthCmChange(e.target.value)}
+                      onBlur={handlePaperWidthCmBlur}
+                      className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
+                      ซม.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="col-span-2 flex justify-center pb-0.5">
+                  <button
+                    type="button"
+                    onClick={handleSwapPaperDimensions}
+                    className="w-full py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+                    title="สลับความกว้างและความยาวกระดาษ"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="col-span-5 space-y-1">
+                  <label
+                    htmlFor="paper-height-cm"
+                    className="block text-[10px] font-semibold text-slate-600 font-sarabun"
+                  >
+                    ความยาวกระดาษ (ซม.)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="paper-height-cm"
+                      type="number"
+                      min={3}
+                      max={100}
+                      step={0.1}
+                      value={paperHeightCm}
+                      onChange={(e) => handlePaperHeightCmChange(e.target.value)}
+                      onBlur={handlePaperHeightCmBlur}
+                      className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
+                      ซม.
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Column 3: Layout Mode, Alignment, Gap & Margins, Formatting */}
+          <div className="xl:col-span-4 space-y-3 text-xs">
+            {/* Layout Mode */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-slate-700">
+                เลือกรูปแบบการจัดเรียง (เต็มแถวขึ้นแถวใหม่)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSelectLayout('vertical')}
+                  className={`py-2 px-3 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    layout === 'vertical'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <Rows3 className="w-4 h-4" />
+                  <span>เรียงแนวตั้ง</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectLayout('horizontal')}
+                  className={`py-2 px-3 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    layout === 'horizontal'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <Columns3 className="w-4 h-4" />
+                  <span>เรียงแนวนอน</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Alignment Controls (Left / Right / Top / Bottom) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-slate-700">
+                  การจัดชิดแนวนอน
+                </label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { key: 'left', label: 'ซ้าย', Icon: AlignLeft },
+                      { key: 'center', label: 'กลาง', Icon: AlignCenter },
+                      { key: 'right', label: 'ขวา', Icon: AlignRight },
+                    ] as const
+                  ).map(({ key, label, Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setHorizontalAlign(key)}
+                      className={`py-1.5 px-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                        horizontalAlign === key
+                          ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-slate-700">
+                  การจัดชิดแนวตั้ง
+                </label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { key: 'top', label: 'ชิดบน' },
+                      { key: 'center', label: 'กลาง' },
+                      { key: 'bottom', label: 'ชิดล่าง' },
+                    ] as const
+                  ).map(({ key, label }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setVerticalAlign(key)}
+                      className={`py-1.5 px-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                        verticalAlign === key
+                          ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Gap (>= 0.5mm) & Paper Margins */}
+            <div className="space-y-2.5 pt-2 border-t border-slate-100">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    ระยะห่างระหว่างรูป (ขั้นต่ำ 0.5 มม.)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    {[0.5, 1, 2, 4, 6].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setGapMm(preset)}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
+                          effectiveGapMm === preset
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    type="number"
+                    min={0.5}
+                    max={30}
+                    step={0.5}
+                    value={gapMm}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setGapMm(Number.isFinite(val) ? val : 0.5);
+                    }}
+                    onBlur={() => setGapMm((prev) => Math.max(0.5, Math.min(30, prev || 0.5)))}
+                    className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
+                    มม.
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    ระยะขอบกระดาษ (มม.)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    {[0, 5, 10, 15].map((preset) => {
+                      const isActive =
+                        marginsMm.top === preset &&
+                        marginsMm.bottom === preset &&
+                        marginsMm.left === preset &&
+                        marginsMm.right === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => applyUniformMargins(preset)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer transition-colors ${
+                            isActive
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                          }`}
+                          title={`ตั้งขอบกระดาษทุกด้านเป็น ${preset} มม.`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { key: 'top', label: 'บน' },
+                      { key: 'bottom', label: 'ล่าง' },
+                      { key: 'left', label: 'ซ้าย' },
+                      { key: 'right', label: 'ขวา' },
+                    ] as const
+                  ).map(({ key, label }) => (
+                    <div key={key} className="space-y-0.5">
+                      <span className="block text-[10px] text-slate-500 font-sarabun text-center">
+                        ขอบ{label}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={80}
+                        step={0.5}
+                        value={marginsMm[key]}
+                        onChange={(e) => handleMarginChange(key, e.target.value)}
+                        className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-center text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Extra Formatting Options */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2 border-t border-slate-100 text-[11px] text-slate-700 font-sarabun">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showCutLines}
+                  onChange={(e) => setShowCutLines(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>
+                  เส้นประตัดขอบ {effectivePhotoWidthCm}×{effectivePhotoHeightCm} ซม.
+                </span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={stripExtension}
+                  onChange={(e) => setStripExtension(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>ซ่อนนามสกุลไฟล์</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showGuardianName}
+                  onChange={(e) => setShowGuardianName(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>แสดงชื่อผู้ปกครองกำกับ</span>
+              </label>
+              <select
+                value={fitMode}
+                onChange={(e) => setFitMode(e.target.value as 'cover' | 'contain')}
+                className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700"
+              >
+                <option value="cover">ครอบภาพเต็มกรอบ (Cover)</option>
+                <option value="contain">ภาพเต็มใบไม่ตัดขอบ (Contain)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Selected Order & Per-Photo Quantity List */}
+        {selectedItems.length > 0 && (
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="text-[11px] font-bold text-slate-600">
+                ลำดับและจำนวนรูปที่จะพิมพ์ ({selectedItems.length} รายการ • รวม{' '}
+                <span className="text-blue-700">{expandedSelectedAssets.length} รูป</span> • จัดวาง{' '}
+                {previewPages.length} แผ่น):
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1">
+              {selectedItems.map(({ asset, quantity }, idx) => (
+                <div
+                  key={asset.id}
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-blue-50/80 border border-blue-200 rounded-xl text-[11px] text-blue-950"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono font-bold text-blue-700 shrink-0">
+                      #{idx + 1}
+                    </span>
+                    <span className="truncate font-sarabun font-semibold" title={asset.fileName}>
+                      {asset.fileName}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <div className="inline-flex items-center gap-1 bg-white border border-blue-200 rounded-lg px-1 py-0.5">
+                      <button
+                        type="button"
+                        disabled={quantity <= 1}
+                        onClick={() => setAssetQuantity(asset.id, quantity - 1)}
+                        className="p-0.5 text-blue-700 hover:bg-blue-50 rounded disabled:opacity-30 cursor-pointer"
+                        title="ลดจำนวน"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={99}
+                        value={quantity}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (!Number.isNaN(parsed)) {
+                            setAssetQuantity(asset.id, parsed);
+                          }
+                        }}
+                        className="w-9 text-center text-[11px] font-mono font-bold text-slate-800 focus:outline-none"
+                        aria-label={`จำนวนรูป ${asset.fileName}`}
+                      />
+                      <button
+                        type="button"
+                        disabled={quantity >= 99}
+                        onClick={() => setAssetQuantity(asset.id, quantity + 1)}
+                        className="p-0.5 text-blue-700 hover:bg-blue-50 rounded disabled:opacity-30 cursor-pointer"
+                        title="เพิ่มจำนวน"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                      <span className="text-[10px] text-slate-500 pr-0.5 font-sarabun">รูป</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveSelectedItem(idx, -1)}
+                      className="p-1 text-slate-500 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
+                      title="เลื่อนขึ้น"
+                    >
+                      <ArrowUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === selectedItems.length - 1}
+                      onClick={() => moveSelectedItem(idx, 1)}
+                      className="p-1 text-slate-500 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
+                      title="เลื่อนลง"
+                    >
+                      <ArrowDown className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectAsset(asset.id)}
+                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      title="เอาออก"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Row 3: Paired 2-Column Workspace (Photo Library + Live Print Preview side-by-side) */}
       <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Photo Library, Selection & Safe Delete */}
         <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col">
@@ -1412,785 +2422,86 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
           )}
         </div>
 
-        {/* Right: Print Settings & Live Print Preview */}
-        <div className="lg:col-span-6 space-y-4">
-          {/* Print Options Panel */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-4">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <h3 className="text-sm font-bold text-slate-800">
-                  ตั้งค่าการพิมพ์ ขนาดรูป และรูปแบบแถว
-                </h3>
-                <p className="text-[11px] text-slate-500 font-sarabun">
-                  ขนาดภาพพิมพ์จริง: กว้าง <strong>{effectivePhotoWidthCm} ซม.</strong> × สูง{' '}
-                  <strong>{effectivePhotoHeightCm} ซม.</strong> ({effectivePhotoWidthMm} ×{' '}
-                  {effectivePhotoHeightMm} มม.) พร้อมชื่อรูป
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={expandedSelectedAssets.length === 0}
-                  onClick={() => setIsFullscreenPreviewOpen(true)}
-                  className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>ขยายตัวอย่าง</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={expandedSelectedAssets.length === 0}
-                  onClick={handleOpenPrintPreviewTab}
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>หน้าตัวอย่าง / สั่งพิมพ์ ({expandedSelectedAssets.length})</span>
-                </button>
-              </div>
-            </div>
-
-            {blockedPreviewUrl && (
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-2 text-xs">
-                <span className="text-amber-900 font-sarabun">
-                  เบราว์เซอร์บล็อกการเปิดแท็บใหม่อัตโนมัติ กดปุ่มขวาเพื่อเปิดหน้าตัวอย่างการพิมพ์:
+        {/* Right: Embedded Live Print Preview (paired side-by-side with Photo Library) */}
+        <div className="lg:col-span-6 lg:sticky lg:top-4 bg-slate-100 rounded-2xl border border-slate-200 overflow-hidden flex flex-col">
+          <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+            <div className="text-xs font-bold text-slate-800 flex items-center gap-2 flex-wrap">
+              <span>หน้าตัวอย่างการพิมพ์ (Print Preview)</span>
+              <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-mono">
+                จุได้ {sheetMetrics.colsPerPage}×{sheetMetrics.rowsPerPage} = {sheetMetrics.perPage} รูป/แผ่น
+              </span>
+              {previewPages.length > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono">
+                  {previewPages.length} แผ่น{' '}
+                  {paperSizePreset === 'a4'
+                    ? 'A4'
+                    : `(${effectivePaperWidthCm}×${effectivePaperHeightCm} ซม.)`}
                 </span>
-                <a
-                  href={blockedPreviewUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 bg-amber-600 text-white font-bold rounded-lg flex items-center gap-1 shrink-0"
-                >
-                  <span>เปิดแท็บพิมพ์</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            )}
-
-            {/* Saved Print Settings Presets (Save & 1-Click Recall) */}
-            <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-200/80 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5">
-                  <Bookmark className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span className="text-[11px] font-bold text-slate-800">
-                    ชุดตั้งค่าที่บันทึกไว้ (เรียกใช้ด่วน)
-                  </span>
-                  <span className="text-[10px] font-mono font-semibold text-blue-700 bg-white border border-blue-200 px-1.5 py-0.5 rounded-md">
-                    {savedPresets.length} ชุด
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleResetPrintSettingsToDefault}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
-                  title="คืนค่าตั้งต้น (1.5 นิ้ว • แนวนอน • A4 แนวนอน)"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>รีเซ็ตค่าเริ่มต้น</span>
-                </button>
-              </div>
-
-              {/* Save / Update Controls */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
-                <input
-                  type="text"
-                  maxLength={150}
-                  value={presetNameInput}
-                  onChange={(e) => setPresetNameInput(e.target.value)}
-                  placeholder={`ชื่อชุดตั้งค่า (ว่างไว้: ${suggestedPresetName})`}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 font-sarabun focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {selectedPreset && (
-                    <button
-                      type="button"
-                      disabled={isSavingPreset}
-                      onClick={handleUpdateSelectedPreset}
-                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50 ${
-                        isSelectedPresetModified
-                          ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-xs'
-                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
-                      }`}
-                      title={`บันทึกทับชุดตั้งค่า "${selectedPreset.name}"`}
-                    >
-                      {isSavingPreset ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Save className="w-3.5 h-3.5" />
-                      )}
-                      <span>{isSelectedPresetModified ? 'บันทึกทับ (มีการแก้)' : 'บันทึกทับ'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={isSavingPreset}
-                    onClick={handleSaveNewPreset}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                    title="บันทึกค่าขนาดรูป รูปแบบแถว และขอบกระดาษปัจจุบันเป็นชุดใหม่"
-                  >
-                    {isSavingPreset ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
-                    <span>บันทึกเพิ่ม</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Preset List */}
-              {savedPresets.length === 0 ? (
-                <div className="p-2.5 bg-white/80 rounded-xl border border-dashed border-blue-200 text-[11px] text-slate-500 font-sarabun">
-                  ยังไม่มีชุดตั้งค่าที่บันทึกไว้ — ปรับขนาดรูป รูปแบบแถว และระยะขอบด้านล่าง แล้วกด{' '}
-                  <strong className="text-blue-700">&quot;บันทึกเพิ่ม&quot;</strong>{' '}
-                  เพื่อเก็บไว้เรียกใช้ใน 1 คลิก
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
-                  {savedPresets.map((preset) => {
-                    const isActive = selectedPresetId === preset.id;
-                    const layoutLabel = preset.layout === 'vertical' ? 'แนวตั้ง' : 'แนวนอน';
-                    const paperLabel =
-                      preset.paperOrientation === 'portrait' ? 'A4 ตั้ง' : 'A4 นอน';
-                    return (
-                      <div
-                        key={preset.id}
-                        className={`p-2 rounded-xl border transition-all flex items-center justify-between gap-2 ${
-                          isActive
-                            ? 'bg-white border-blue-400 ring-1 ring-blue-200 shadow-2xs'
-                            : 'bg-white/90 border-slate-200 hover:border-blue-300 hover:bg-white'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleSelectSavedPreset(preset)}
-                          className="flex-1 min-w-0 text-left cursor-pointer"
-                        >
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {preset.isDefault && (
-                              <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
-                            )}
-                            <span className="text-xs font-bold text-slate-800 truncate">
-                              {preset.name}
-                            </span>
-                            {isActive && (
-                              <span
-                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                                  isSelectedPresetModified
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-blue-100 text-blue-700'
-                                }`}
-                              >
-                                {isSelectedPresetModified ? 'แก้ไขจากชุดนี้' : 'ใช้งานอยู่'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-slate-500 font-sarabun truncate mt-0.5">
-                            {preset.photoWidthCm}×{preset.photoHeightCm} ซม. • {layoutLabel} •{' '}
-                            {paperLabel} • ห่าง {preset.gapMm} มม. • ขอบ{' '}
-                            {preset.marginsMm.top}/{preset.marginsMm.right}/
-                            {preset.marginsMm.bottom}/{preset.marginsMm.left} มม.
-                          </div>
-                        </button>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {!preset.isDefault && (
-                            <button
-                              type="button"
-                              disabled={isSavingPreset}
-                              onClick={() => handleSetDefaultPreset(preset.id)}
-                              className="p-1 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                              title="ตั้งเป็นค่าเริ่มต้นเมื่อเปิดหน้านี้"
-                            >
-                              <Star className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={isSavingPreset}
-                            onClick={() => handleDeletePreset(preset.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                            title="ลบชุดตั้งค่านี้ออกจากฐานข้อมูล"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
               )}
             </div>
 
-            {/* Photo Size Selection (1 in, 1.5 in, 2 in, Custom cm) */}
-            <div className="p-3 bg-slate-50/90 rounded-xl border border-slate-200/80 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                  <Ruler className="w-3.5 h-3.5 text-blue-600" />
-                  <span>กำหนดขนาดรูปที่พิมพ์ (หน่วย: เซนติเมตร / ซม.)</span>
-                </label>
-                <span className="text-[11px] font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                  {effectivePhotoWidthCm} × {effectivePhotoHeightCm} ซม. ({effectivePhotoWidthMm} ×{' '}
-                  {effectivePhotoHeightMm} มม.)
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {PHOTO_SIZE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    onClick={() => handleSelectSizePreset(preset.key)}
-                    className={`py-1.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
-                      sizePreset === preset.key
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">{preset.label}</div>
-                    <div
-                      className={`text-[10px] font-mono ${
-                        sizePreset === preset.key ? 'text-blue-100' : 'text-slate-400'
-                      }`}
-                    >
-                      {preset.widthCm} × {preset.heightCm} ซม.
-                    </div>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => handleSelectSizePreset('custom')}
-                  className={`py-1.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
-                    sizePreset === 'custom'
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <div className="text-xs font-bold">กรอกเอง</div>
-                  <div
-                    className={`text-[10px] font-sarabun ${
-                      sizePreset === 'custom' ? 'text-blue-100' : 'text-slate-400'
-                    }`}
-                  >
-                    ระบุเป็น ซม.
-                  </div>
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
-                <span className="text-[10px] text-slate-500 font-sarabun">
-                  {lockAspectRatio
-                    ? `สัดส่วนคงที่ (กว้าง:สูง = ${lockedRatio.toFixed(2)})`
-                    : 'ปรับความกว้างและความสูงแยกอิสระ'}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleToggleAspectLock}
-                  aria-pressed={lockAspectRatio}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${
-                    lockAspectRatio
-                      ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                  }`}
-                  title={
-                    lockAspectRatio
-                      ? 'คลิกเพื่อปิดการล็อกสัดส่วนความกว้างและความสูง'
-                      : 'คลิกเพื่อเปิดล็อกสัดส่วนความกว้างและความสูงให้สัมพันธ์กัน'
-                  }
-                >
-                  {lockAspectRatio ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5 text-blue-600" />
-                      <span>ล็อกสัดส่วน: เปิด</span>
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="w-3.5 h-3.5 text-slate-400" />
-                      <span>ล็อกสัดส่วน: ปิด</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="photo-width-cm"
-                    className="block text-[10px] font-semibold text-slate-600 font-sarabun"
-                  >
-                    ความกว้าง (ซม.)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="photo-width-cm"
-                      type="number"
-                      min={1}
-                      max={20}
-                      step={0.1}
-                      value={photoWidthCm}
-                      onChange={(e) => handleWidthCmChange(e.target.value)}
-                      onBlur={handleWidthCmBlur}
-                      className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
-                      cm
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="photo-height-cm"
-                    className="block text-[10px] font-semibold text-slate-600 font-sarabun"
-                  >
-                    ความสูง (ซม.)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="photo-height-cm"
-                      type="number"
-                      min={1}
-                      max={26}
-                      step={0.1}
-                      value={photoHeightCm}
-                      onChange={(e) => handleHeightCmChange(e.target.value)}
-                      onBlur={handleHeightCmBlur}
-                      className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
-                      cm
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Layout Mode, Orientation & Gap (>= 0.5mm) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  เลือกรูปแบบการจัดเรียง (เต็มแถวขึ้นแถวใหม่)
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectLayout('vertical')}
-                    className={`py-2 px-3 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      layout === 'vertical'
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Rows3 className="w-4 h-4" />
-                    <span>เรียงแนวตั้ง</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectLayout('horizontal')}
-                    className={`py-2 px-3 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      layout === 'horizontal'
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Columns3 className="w-4 h-4" />
-                    <span>เรียงแนวนอน</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  แนวกระดาษ (A4)
-                </label>
-                <select
-                  value={paperOrientation}
-                  onChange={(e) =>
-                    setPaperOrientation(e.target.value as 'portrait' | 'landscape')
-                  }
-                  className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="portrait">A4 แนวตั้ง (210×297 มม.)</option>
-                  <option value="landscape">A4 แนวนอน (297×210 มม.)</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Alignment Controls (Left / Right / Top / Bottom) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1 border-t border-slate-100">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  การจัดชิดแนวนอน (ซ้าย / กลาง / ขวา)
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { key: 'left', label: 'ชิดซ้าย', Icon: AlignLeft },
-                      { key: 'center', label: 'กึ่งกลาง', Icon: AlignCenter },
-                      { key: 'right', label: 'ชิดขวา', Icon: AlignRight },
-                    ] as const
-                  ).map(({ key, label, Icon }) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setHorizontalAlign(key)}
-                      className={`py-1.5 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        horizontalAlign === key
-                          ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  การจัดชิดแนวตั้ง (บน / กลาง / ล่าง)
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { key: 'top', label: 'ชิดบน' },
-                      { key: 'center', label: 'กึ่งกลาง' },
-                      { key: 'bottom', label: 'ชิดล่าง' },
-                    ] as const
-                  ).map(({ key, label }) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setVerticalAlign(key)}
-                      className={`py-1.5 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        verticalAlign === key
-                          ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Gap (>= 0.5mm) & Paper Margins */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs pt-1 border-t border-slate-100">
-              <div className="sm:col-span-5 space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  ระยะห่างระหว่างรูป (ขั้นต่ำ 0.5 มม.)
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <div className="relative flex-1">
-                    <input
-                      type="number"
-                      min={0.5}
-                      max={30}
-                      step={0.5}
-                      value={gapMm}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setGapMm(Number.isFinite(val) ? val : 0.5);
-                      }}
-                      onBlur={() => setGapMm((prev) => Math.max(0.5, Math.min(30, prev || 0.5)))}
-                      className="w-full pl-2.5 pr-9 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-sarabun">
-                      มม.
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {[0.5, 1, 2, 4, 6].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setGapMm(preset)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
-                        effectiveGapMm === preset
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sm:col-span-7 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block text-[11px] font-bold text-slate-700">
-                    ระยะขอบกระดาษ (มม.)
-                  </label>
-                  <div className="flex items-center gap-1">
-                    {[0, 5, 10, 15].map((preset) => {
-                      const isActive =
-                        marginsMm.top === preset &&
-                        marginsMm.bottom === preset &&
-                        marginsMm.left === preset &&
-                        marginsMm.right === preset;
-                      return (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => applyUniformMargins(preset)}
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer transition-colors ${
-                            isActive
-                              ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                          }`}
-                          title={`ตั้งขอบกระดาษทุกด้านเป็น ${preset} มม.`}
-                        >
-                          {preset}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(
-                    [
-                      { key: 'top', label: 'บน' },
-                      { key: 'bottom', label: 'ล่าง' },
-                      { key: 'left', label: 'ซ้าย' },
-                      { key: 'right', label: 'ขวา' },
-                    ] as const
-                  ).map(({ key, label }) => (
-                    <div key={key} className="space-y-0.5">
-                      <span className="block text-[10px] text-slate-500 font-sarabun text-center">
-                        ขอบ{label}
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={80}
-                        step={0.5}
-                        value={marginsMm[key]}
-                        onChange={(e) => handleMarginChange(key, e.target.value)}
-                        className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-center text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Extra Formatting Options */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-[11px] text-slate-700 font-sarabun">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showCutLines}
-                  onChange={(e) => setShowCutLines(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span>
-                  เส้นประตัดขอบ {effectivePhotoWidthCm}×{effectivePhotoHeightCm} ซม.
-                </span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={stripExtension}
-                  onChange={(e) => setStripExtension(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span>ซ่อนนามสกุลไฟล์</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showGuardianName}
-                  onChange={(e) => setShowGuardianName(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span>แสดงชื่อผู้ปกครองกำกับ (ถ้าผูกไว้)</span>
-              </label>
-              <select
-                value={fitMode}
-                onChange={(e) => setFitMode(e.target.value as 'cover' | 'contain')}
-                className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700"
+            <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewZoom((z) => Math.max(0.3, Number((z - 0.1).toFixed(2))))
+                }
+                className="p-1 text-slate-600 hover:text-slate-900 hover:bg-white rounded cursor-pointer"
+                title="ย่อตัวอย่าง"
               >
-                <option value="cover">ครอบภาพเต็มกรอบ (Cover)</option>
-                <option value="contain">ภาพเต็มใบไม่ตัดขอบ (Contain)</option>
-              </select>
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-1.5 font-mono text-[11px] font-bold text-slate-700">
+                {Math.round(previewZoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewZoom((z) => Math.min(1.0, Number((z + 0.1).toFixed(2))))
+                }
+                className="p-1 text-slate-600 hover:text-slate-900 hover:bg-white rounded cursor-pointer"
+                title="ขยายตัวอย่าง"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
             </div>
-
-            {/* Selected Order & Per-Photo Quantity List */}
-            {selectedItems.length > 0 && (
-              <div className="pt-2 border-t border-slate-100 space-y-2">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="text-[11px] font-bold text-slate-600">
-                    ลำดับและจำนวนรูปที่จะพิมพ์ ({selectedItems.length} รายการ • รวม{' '}
-                    <span className="text-blue-700">{expandedSelectedAssets.length} รูป</span> • จัดวาง{' '}
-                    {previewPages.length} แผ่น):
-                  </div>
-                </div>
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {selectedItems.map(({ asset, quantity }, idx) => (
-                    <div
-                      key={asset.id}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-blue-50/80 border border-blue-200 rounded-xl text-[11px] text-blue-950"
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono font-bold text-blue-700 shrink-0">
-                          #{idx + 1}
-                        </span>
-                        <span className="truncate font-sarabun font-semibold" title={asset.fileName}>
-                          {asset.fileName}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <div className="inline-flex items-center gap-1 bg-white border border-blue-200 rounded-lg px-1 py-0.5">
-                          <button
-                            type="button"
-                            disabled={quantity <= 1}
-                            onClick={() => setAssetQuantity(asset.id, quantity - 1)}
-                            className="p-0.5 text-blue-700 hover:bg-blue-50 rounded disabled:opacity-30 cursor-pointer"
-                            title="ลดจำนวน"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <input
-                            type="number"
-                            min={1}
-                            max={99}
-                            value={quantity}
-                            onChange={(e) => {
-                              const parsed = parseInt(e.target.value, 10);
-                              if (!Number.isNaN(parsed)) {
-                                setAssetQuantity(asset.id, parsed);
-                              }
-                            }}
-                            className="w-9 text-center text-[11px] font-mono font-bold text-slate-800 focus:outline-none"
-                            aria-label={`จำนวนรูป ${asset.fileName}`}
-                          />
-                          <button
-                            type="button"
-                            disabled={quantity >= 99}
-                            onClick={() => setAssetQuantity(asset.id, quantity + 1)}
-                            className="p-0.5 text-blue-700 hover:bg-blue-50 rounded disabled:opacity-30 cursor-pointer"
-                            title="เพิ่มจำนวน"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                          <span className="text-[10px] text-slate-500 pr-0.5 font-sarabun">รูป</span>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveSelectedItem(idx, -1)}
-                          className="p-1 text-slate-500 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
-                          title="เลื่อนขึ้น"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === selectedItems.length - 1}
-                          onClick={() => moveSelectedItem(idx, 1)}
-                          className="p-1 text-slate-500 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
-                          title="เลื่อนลง"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleSelectAsset(asset.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                          title="เอาออก"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* Embedded Live Print Preview */}
-          <div className="bg-slate-100 rounded-2xl border border-slate-200 overflow-hidden flex flex-col">
-            <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
-              <div className="text-xs font-bold text-slate-800 flex items-center gap-2 flex-wrap">
-                <span>หน้าตัวอย่างการพิมพ์ (Print Preview)</span>
-                <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-mono">
-                  จุได้ {sheetMetrics.colsPerPage}×{sheetMetrics.rowsPerPage} = {sheetMetrics.perPage} รูป/แผ่น
-                </span>
-                {previewPages.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono">
-                    {previewPages.length} แผ่น A4
-                  </span>
-                )}
-              </div>
-
-              <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPreviewZoom((z) => Math.max(0.3, Number((z - 0.1).toFixed(2))))
-                  }
-                  className="p-1 text-slate-600 hover:text-slate-900 hover:bg-white rounded cursor-pointer"
-                  title="ย่อตัวอย่าง"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="px-1.5 font-mono text-[11px] font-bold text-slate-700">
-                  {Math.round(previewZoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPreviewZoom((z) => Math.min(1.0, Number((z + 0.1).toFixed(2))))
-                  }
-                  className="p-1 text-slate-600 hover:text-slate-900 hover:bg-white rounded cursor-pointer"
-                  title="ขยายตัวอย่าง"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-4 overflow-auto max-h-[560px] flex justify-center">
-              {expandedSelectedAssets.length === 0 ? (
-                <div className="py-16 text-center space-y-2 max-w-xs">
-                  <Printer className="w-10 h-10 text-slate-300 mx-auto" />
-                  <div className="text-xs font-bold text-slate-600">
-                    ยังไม่ได้เลือกรูปสำหรับแสดงตัวอย่างการพิมพ์
-                  </div>
-                  <p className="text-[11px] text-slate-400 font-sarabun">
-                    คลิกเลือกรูปผู้ปกครองจากรายการด้านซ้าย ระบุจำนวนรูปที่ต้องการเพื่อดูตัวอย่างขนาด{' '}
-                    {effectivePhotoWidthCm} × {effectivePhotoHeightCm} ซม. แบบ{' '}
-                    {layout === 'vertical' ? 'เรียงแนวตั้ง' : 'เรียงแนวนอน'}
-                  </p>
+          <div className="p-4 overflow-auto max-h-[680px] flex justify-center">
+            {expandedSelectedAssets.length === 0 ? (
+              <div className="py-16 text-center space-y-2 max-w-xs">
+                <Printer className="w-10 h-10 text-slate-300 mx-auto" />
+                <div className="text-xs font-bold text-slate-600">
+                  ยังไม่ได้เลือกรูปสำหรับแสดงตัวอย่างการพิมพ์
                 </div>
-              ) : (
-                <PhotoPrintSheet
-                  assets={expandedSelectedAssets}
-                  layout={layout}
-                  paperOrientation={paperOrientation}
-                  photoWidthMm={effectivePhotoWidthMm}
-                  photoHeightMm={effectivePhotoHeightMm}
-                  gapMm={effectiveGapMm}
-                  horizontalAlign={horizontalAlign}
-                  verticalAlign={verticalAlign}
-                  marginsMm={marginsMm}
-                  showCutLines={showCutLines}
-                  stripExtension={stripExtension}
-                  showGuardianName={showGuardianName}
-                  fitMode={fitMode}
-                  guardians={guardians}
-                  zoom={previewZoom}
-                  isPrintMode={false}
-                />
-              )}
-            </div>
+                <p className="text-[11px] text-slate-400 font-sarabun">
+                  คลิกเลือกรูปผู้ปกครองจากรายการด้านซ้าย ระบุจำนวนรูปที่ต้องการเพื่อดูตัวอย่างขนาด{' '}
+                  {effectivePhotoWidthCm} × {effectivePhotoHeightCm} ซม. แบบ{' '}
+                  {layout === 'vertical' ? 'เรียงแนวตั้ง' : 'เรียงแนวนอน'}
+                </p>
+              </div>
+            ) : (
+              <PhotoPrintSheet
+                assets={expandedSelectedAssets}
+                layout={layout}
+                paperOrientation={effectivePaperOrientation}
+                paperWidthMm={effectivePaperWidthMm}
+                paperHeightMm={effectivePaperHeightMm}
+                photoWidthMm={effectivePhotoWidthMm}
+                photoHeightMm={effectivePhotoHeightMm}
+                gapMm={effectiveGapMm}
+                horizontalAlign={horizontalAlign}
+                verticalAlign={verticalAlign}
+                marginsMm={marginsMm}
+                showCutLines={showCutLines}
+                stripExtension={stripExtension}
+                showGuardianName={showGuardianName}
+                fitMode={fitMode}
+                guardians={guardians}
+                zoom={previewZoom}
+                isPrintMode={false}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -2205,8 +2516,10 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
               </h3>
               <p className="text-[11px] text-slate-500 font-sarabun">
                 จำนวน {expandedSelectedAssets.length} รูป ({selectedItems.length} รายการ) • จุสูงสุด{' '}
-                {sheetMetrics.perPage} รูป/แผ่น • {previewPages.length} แผ่น A4{' '}
-                {paperOrientation === 'portrait' ? 'แนวตั้ง' : 'แนวนอน'}
+                {sheetMetrics.perPage} รูป/แผ่น • {previewPages.length} แผ่น{' '}
+                {paperSizePreset === 'a4'
+                  ? `A4 ${paperOrientation === 'portrait' ? 'แนวตั้ง' : 'แนวนอน'}`
+                  : `กระดาษ ${effectivePaperWidthCm} × ${effectivePaperHeightCm} ซม.`}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -2232,7 +2545,9 @@ export const GuardianPhotoPrintView: React.FC<GuardianPhotoPrintViewProps> = ({
             <PhotoPrintSheet
               assets={expandedSelectedAssets}
               layout={layout}
-              paperOrientation={paperOrientation}
+              paperOrientation={effectivePaperOrientation}
+              paperWidthMm={effectivePaperWidthMm}
+              paperHeightMm={effectivePaperHeightMm}
               photoWidthMm={effectivePhotoWidthMm}
               photoHeightMm={effectivePhotoHeightMm}
               gapMm={effectiveGapMm}

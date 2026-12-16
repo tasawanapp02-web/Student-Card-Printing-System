@@ -758,10 +758,23 @@
           "description": "Row arrangement direction.",
           "enum": ["vertical", "horizontal"]
         },
+        "paperSizePreset": {
+          "type": "string",
+          "description": "Paper size mode (a4 or custom).",
+          "enum": ["a4", "custom"]
+        },
         "paperOrientation": {
           "type": "string",
-          "description": "A4 paper orientation.",
+          "description": "Paper orientation (portrait or landscape).",
           "enum": ["portrait", "landscape"]
+        },
+        "paperWidthCm": {
+          "type": "number",
+          "description": "Custom or A4 paper width in centimeters (3..100)."
+        },
+        "paperHeightCm": {
+          "type": "number",
+          "description": "Custom or A4 paper length/height in centimeters (3..100)."
         },
         "horizontalAlign": {
           "type": "string",

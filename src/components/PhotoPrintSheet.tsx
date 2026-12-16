@@ -13,6 +13,8 @@ export interface PhotoPrintSheetProps {
   assets: ImageAsset[];
   layout: PhotoPrintLayout;
   paperOrientation: 'portrait' | 'landscape';
+  paperWidthMm?: number;
+  paperHeightMm?: number;
   photoWidthMm?: number;
   photoHeightMm?: number;
   gapMm: number;
@@ -56,7 +58,9 @@ export function getPhotoPrintSheetMetrics(
   marginsMm?: PhotoMarginsMm,
   photoWidthMm: number = 30,
   photoHeightMm: number = 40,
-  hasGuardianNames: boolean = true
+  hasGuardianNames: boolean = true,
+  paperWidthMm?: number,
+  paperHeightMm?: number
 ) {
   const safeGap = Math.max(0.5, Number.isFinite(gapMm) ? gapMm : 0.5);
   const safePhotoWidthMm =
@@ -68,8 +72,16 @@ export function getPhotoPrintSheetMetrics(
       ? Math.max(10, Math.min(260, photoHeightMm))
       : 40;
   const margins = sanitizeMargins(marginsMm);
-  const pageWidthMm = paperOrientation === 'portrait' ? 210 : 297;
-  const pageHeightMm = paperOrientation === 'portrait' ? 297 : 210;
+  const fallbackPageWidthMm = paperOrientation === 'portrait' ? 210 : 297;
+  const fallbackPageHeightMm = paperOrientation === 'portrait' ? 297 : 210;
+  const pageWidthMm =
+    typeof paperWidthMm === 'number' && Number.isFinite(paperWidthMm) && paperWidthMm > 0
+      ? Math.max(30, Math.min(1000, Number(paperWidthMm.toFixed(2))))
+      : fallbackPageWidthMm;
+  const pageHeightMm =
+    typeof paperHeightMm === 'number' && Number.isFinite(paperHeightMm) && paperHeightMm > 0
+      ? Math.max(30, Math.min(1000, Number(paperHeightMm.toFixed(2))))
+      : fallbackPageHeightMm;
   const labelHeightMm = showGuardianName && hasGuardianNames ? 6.8 : 3.8;
   const printableWidthMm = Math.max(safePhotoWidthMm, pageWidthMm - margins.left - margins.right);
   const printableHeightMm = Math.max(
@@ -115,7 +127,9 @@ export function paginatePhotoPrintAssets(
   marginsMm?: PhotoMarginsMm,
   photoWidthMm: number = 30,
   photoHeightMm: number = 40,
-  hasGuardianNames: boolean = true
+  hasGuardianNames: boolean = true,
+  paperWidthMm?: number,
+  paperHeightMm?: number
 ): ImageAsset[][] {
   if (assets.length === 0) return [];
   const { perPage } = getPhotoPrintSheetMetrics(
@@ -126,7 +140,9 @@ export function paginatePhotoPrintAssets(
     marginsMm,
     photoWidthMm,
     photoHeightMm,
-    hasGuardianNames
+    hasGuardianNames,
+    paperWidthMm,
+    paperHeightMm
   );
   const pages: ImageAsset[][] = [];
   for (let i = 0; i < assets.length; i += perPage) {
@@ -169,6 +185,8 @@ export const PhotoPrintSheet: React.FC<PhotoPrintSheetProps> = ({
   assets,
   layout,
   paperOrientation,
+  paperWidthMm,
+  paperHeightMm,
   photoWidthMm = 30,
   photoHeightMm = 40,
   gapMm,
@@ -192,7 +210,9 @@ export const PhotoPrintSheet: React.FC<PhotoPrintSheetProps> = ({
     marginsMm,
     photoWidthMm,
     photoHeightMm,
-    hasGuardianNames
+    hasGuardianNames,
+    paperWidthMm,
+    paperHeightMm
   );
   const pages = paginatePhotoPrintAssets(
     assets,
@@ -203,12 +223,24 @@ export const PhotoPrintSheet: React.FC<PhotoPrintSheetProps> = ({
     marginsMm,
     photoWidthMm,
     photoHeightMm,
-    hasGuardianNames
+    hasGuardianNames,
+    paperWidthMm,
+    paperHeightMm
   );
 
   if (pages.length === 0) {
     return null;
   }
+
+  const isA4Portrait =
+    Math.abs(metrics.pageWidthMm - 210) < 0.5 && Math.abs(metrics.pageHeightMm - 297) < 0.5;
+  const isA4Landscape =
+    Math.abs(metrics.pageWidthMm - 297) < 0.5 && Math.abs(metrics.pageHeightMm - 210) < 0.5;
+  const paperBadgeLabel = isA4Portrait
+    ? 'A4 แนวตั้ง'
+    : isA4Landscape
+      ? 'A4 แนวนอน'
+      : `กระดาษ ${Number((metrics.pageWidthMm / 10).toFixed(2))}×${Number((metrics.pageHeightMm / 10).toFixed(2))} ซม.`;
 
   const outerJustifyContent =
     layout === 'vertical'
@@ -372,8 +404,7 @@ export const PhotoPrintSheet: React.FC<PhotoPrintSheetProps> = ({
             <div className="no-print absolute top-2 right-3 text-[10px] font-mono text-slate-400 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 z-10">
               แผ่นที่ {pageIdx + 1}/{pages.length} •{' '}
               {layout === 'vertical' ? 'เรียงแนวตั้ง' : 'เรียงแนวนอน'} ({metrics.colsPerPage}×
-              {metrics.rowsPerPage} = สูงสุด {metrics.perPage} รูป/แผ่น) •{' '}
-              {paperOrientation === 'portrait' ? 'A4 แนวตั้ง' : 'A4 แนวนอน'}
+              {metrics.rowsPerPage} = สูงสุด {metrics.perPage} รูป/แผ่น) • {paperBadgeLabel}
             </div>
 
             <div

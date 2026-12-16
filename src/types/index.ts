@@ -240,6 +240,7 @@ export interface BackCardDesignConfig {
 export type PhotoPrintLayout = 'vertical' | 'horizontal';
 export type PhotoHorizontalAlign = 'left' | 'center' | 'right';
 export type PhotoVerticalAlign = 'top' | 'center' | 'bottom';
+export type PaperSizePreset = 'a4' | 'custom';
 
 export interface PhotoMarginsMm {
   top: number;
@@ -250,7 +251,10 @@ export interface PhotoMarginsMm {
 
 export interface PhotoPrintConfigPayload {
   layout: PhotoPrintLayout;
+  paperSizePreset?: PaperSizePreset;
   paperOrientation: 'portrait' | 'landscape';
+  paperWidthMm?: number;
+  paperHeightMm?: number;
   photoWidthMm?: number;
   photoHeightMm?: number;
   gapMm: number;
@@ -307,7 +311,10 @@ export interface PhotoPrintSettingsSnapshot {
   photoHeightCm: number;
   lockAspectRatio: boolean;
   layout: PhotoPrintLayout;
+  paperSizePreset?: PaperSizePreset;
   paperOrientation: 'portrait' | 'landscape';
+  paperWidthCm?: number;
+  paperHeightCm?: number;
   horizontalAlign: PhotoHorizontalAlign;
   verticalAlign: PhotoVerticalAlign;
   gapMm: number;

@@ -84,8 +84,27 @@ export const PrintPreviewTab: React.FC = () => {
     const selectedAssets = photoCfg.assetIds
       .map((id) => assetMap.get(id))
       .filter((a): a is ImageAsset => Boolean(a));
-    const pageW = photoCfg.paperOrientation === 'portrait' ? 210 : 297;
-    const pageH = photoCfg.paperOrientation === 'portrait' ? 297 : 210;
+    const pageW =
+      typeof photoCfg.paperWidthMm === 'number' &&
+      Number.isFinite(photoCfg.paperWidthMm) &&
+      photoCfg.paperWidthMm > 0
+        ? Math.max(30, Math.min(1000, Number(photoCfg.paperWidthMm.toFixed(2))))
+        : photoCfg.paperOrientation === 'portrait'
+          ? 210
+          : 297;
+    const pageH =
+      typeof photoCfg.paperHeightMm === 'number' &&
+      Number.isFinite(photoCfg.paperHeightMm) &&
+      photoCfg.paperHeightMm > 0
+        ? Math.max(30, Math.min(1000, Number(photoCfg.paperHeightMm.toFixed(2))))
+        : photoCfg.paperOrientation === 'portrait'
+          ? 297
+          : 210;
+    const paperWCm = Number((pageW / 10).toFixed(2));
+    const paperHCm = Number((pageH / 10).toFixed(2));
+    const isA4Portrait = Math.abs(pageW - 210) < 0.5 && Math.abs(pageH - 297) < 0.5;
+    const isA4Landscape = Math.abs(pageW - 297) < 0.5 && Math.abs(pageH - 210) < 0.5;
+    const isA4Paper = isA4Portrait || isA4Landscape;
     const photoW = photoCfg.photoWidthMm ?? 30;
     const photoH = photoCfg.photoHeightMm ?? 40;
     const photoWCm = Number((photoW / 10).toFixed(2));
@@ -129,9 +148,11 @@ export const PrintPreviewTab: React.FC = () => {
                 </h1>
                 <p className="text-[11px] text-slate-500 font-mono mt-0.5">
                   ขนาด: {photoWCm} × {photoHCm} ซม. ({photoW} × {photoH} มม.) • รูปแบบ:{' '}
-                  {photoCfg.layout === 'vertical' ? 'เรียงแนวตั้ง' : 'เรียงแนวนอน'} • กระดาษ A4{' '}
-                  {photoCfg.paperOrientation === 'portrait' ? 'แนวตั้ง (210×297 มม.)' : 'แนวนอน (297×210 มม.)'} •{' '}
-                  {selectedAssets.length} รูป
+                  {photoCfg.layout === 'vertical' ? 'เรียงแนวตั้ง' : 'เรียงแนวนอน'} •{' '}
+                  {isA4Paper
+                    ? `กระดาษ A4 ${isA4Portrait ? 'แนวตั้ง (21×29.7 ซม.)' : 'แนวนอน (29.7×21 ซม.)'}`
+                    : `กระดาษกำหนดเอง (${paperWCm}×${paperHCm} ซม. / ${pageW}×${pageH} มม.)`}{' '}
+                  • {selectedAssets.length} รูป
                 </p>
               </div>
             </div>
@@ -184,9 +205,18 @@ export const PrintPreviewTab: React.FC = () => {
             <div className="max-w-6xl mx-auto flex items-center justify-center gap-2 text-[11px] text-slate-600 font-sarabun text-center flex-wrap">
               <Info className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>
-                คำแนะนำหน้าต่างพิมพ์: เลือกกระดาษ <strong>A4</strong> (
-                {photoCfg.paperOrientation === 'portrait' ? 'แนวตั้ง Portrait' : 'แนวนอน Landscape'}) • ขอบกระดาษ (Margins) ={' '}
-                <strong>None</strong> • มาตราส่วน (Scale) = <strong>100%</strong> เพื่อขนาดรูปจริง {photoWCm} × {photoHCm} ซม.
+                คำแนะนำหน้าต่างพิมพ์: เลือกกระดาษ{' '}
+                {isA4Paper ? (
+                  <>
+                    <strong>A4</strong> (
+                    {isA4Portrait ? 'แนวตั้ง Portrait' : 'แนวนอน Landscape'})
+                  </>
+                ) : (
+                  <strong>
+                    User-Defined ({paperWCm} × {paperHCm} ซม. / {pageW} × {pageH} มม.)
+                  </strong>
+                )}{' '}
+                • ขอบกระดาษ (Margins) = <strong>None</strong> • มาตราส่วน (Scale) = <strong>100%</strong> เพื่อขนาดรูปจริง {photoWCm} × {photoHCm} ซม.
               </span>
             </div>
           </div>
@@ -204,6 +234,8 @@ export const PrintPreviewTab: React.FC = () => {
                   assets={selectedAssets}
                   layout={photoCfg.layout}
                   paperOrientation={photoCfg.paperOrientation}
+                  paperWidthMm={pageW}
+                  paperHeightMm={pageH}
                   photoWidthMm={photoW}
                   photoHeightMm={photoH}
                   gapMm={photoCfg.gapMm}
@@ -224,6 +256,8 @@ export const PrintPreviewTab: React.FC = () => {
                   assets={selectedAssets}
                   layout={photoCfg.layout}
                   paperOrientation={photoCfg.paperOrientation}
+                  paperWidthMm={pageW}
+                  paperHeightMm={pageH}
                   photoWidthMm={photoW}
                   photoHeightMm={photoH}
                   gapMm={photoCfg.gapMm}

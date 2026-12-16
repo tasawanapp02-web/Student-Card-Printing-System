@@ -1741,6 +1741,25 @@ class StorageService {
         ? raw.sizePreset
         : '1.5in';
     const rawMargins = (raw.marginsMm || {}) as Partial<PhotoPrintPreset['marginsMm']>;
+    const paperSizePreset = raw.paperSizePreset === 'custom' ? 'custom' : 'a4';
+    const baseOrientation = raw.paperOrientation === 'portrait' ? 'portrait' : 'landscape';
+    const defaultPaperW = baseOrientation === 'portrait' ? 21 : 29.7;
+    const defaultPaperH = baseOrientation === 'portrait' ? 29.7 : 21;
+    const paperWidthCm =
+      paperSizePreset === 'custom'
+        ? Number(clampNum(raw.paperWidthCm, 3, 100, defaultPaperW).toFixed(2))
+        : defaultPaperW;
+    const paperHeightCm =
+      paperSizePreset === 'custom'
+        ? Number(clampNum(raw.paperHeightCm, 3, 100, defaultPaperH).toFixed(2))
+        : defaultPaperH;
+    const paperOrientation: 'portrait' | 'landscape' =
+      paperSizePreset === 'custom'
+        ? paperWidthCm <= paperHeightCm
+          ? 'portrait'
+          : 'landscape'
+        : baseOrientation;
+
     return {
       id: sanitizeId(raw.id || `php_${Date.now()}`, 'php'),
       ownerId: typeof raw.ownerId === 'string' ? raw.ownerId : undefined,
@@ -1751,7 +1770,10 @@ class StorageService {
       photoHeightCm: Number(clampNum(raw.photoHeightCm, 1, 26, 4.0).toFixed(2)),
       lockAspectRatio: raw.lockAspectRatio !== false,
       layout: raw.layout === 'vertical' ? 'vertical' : 'horizontal',
-      paperOrientation: raw.paperOrientation === 'portrait' ? 'portrait' : 'landscape',
+      paperSizePreset,
+      paperOrientation,
+      paperWidthCm,
+      paperHeightCm,
       horizontalAlign:
         raw.horizontalAlign === 'left' || raw.horizontalAlign === 'right'
           ? raw.horizontalAlign
@@ -1795,7 +1817,10 @@ class StorageService {
       photoHeightCm: normalized.photoHeightCm,
       lockAspectRatio: normalized.lockAspectRatio,
       layout: normalized.layout,
+      paperSizePreset: normalized.paperSizePreset,
       paperOrientation: normalized.paperOrientation,
+      paperWidthCm: normalized.paperWidthCm,
+      paperHeightCm: normalized.paperHeightCm,
       horizontalAlign: normalized.horizontalAlign,
       verticalAlign: normalized.verticalAlign,
       gapMm: normalized.gapMm,
@@ -3389,7 +3414,10 @@ class StorageService {
         photoHeightCm: normalized.photoHeightCm,
         lockAspectRatio: normalized.lockAspectRatio,
         layout: normalized.layout,
+        paperSizePreset: normalized.paperSizePreset,
         paperOrientation: normalized.paperOrientation,
+        paperWidthCm: normalized.paperWidthCm,
+        paperHeightCm: normalized.paperHeightCm,
         horizontalAlign: normalized.horizontalAlign,
         verticalAlign: normalized.verticalAlign,
         gapMm: normalized.gapMm,
@@ -3415,7 +3443,10 @@ class StorageService {
       photoHeightCm: normalized.photoHeightCm,
       lockAspectRatio: normalized.lockAspectRatio,
       layout: normalized.layout,
+      paperSizePreset: normalized.paperSizePreset,
       paperOrientation: normalized.paperOrientation,
+      paperWidthCm: normalized.paperWidthCm,
+      paperHeightCm: normalized.paperHeightCm,
       horizontalAlign: normalized.horizontalAlign,
       verticalAlign: normalized.verticalAlign,
       gapMm: normalized.gapMm,
